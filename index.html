@@ -110,8 +110,7 @@ button.on{background:var(--red);border-color:var(--red);color:#fff}
     <div id="waitMsg" class="help">Waiting for the host to start…</div>
   </div>
   <div class="box help">
-    Each player builds a rocket factory on their own world. Ferrous worlds mine extra ore plus <img class="px" data-spr="crystal"> crystals; Glacial worlds harvest extra ice plus <img class="px" data-spr="helium"> helium-3.
-    Each world's Starship Yard runs only on the <b>other</b> world's rare, so you'll have to trade. The last 90 seconds are the <b>Grand Launch</b>: rockets and starships sell for 1.5× and factories count at full value. Highest net worth when time runs out wins.
+    Each player builds a rocket factory on the same kind of world. Starship Yards burn <img class="px" data-spr="crystal"> crystals: mine your own, and buy or sell the rest on the shared <b>Exchange</b>, where every player's buying and selling moves the price. The last 90 seconds are the <b>Grand Launch</b>: rockets and starships sell for 1.5× and factories count at full value. Highest net worth when time runs out wins.
   </div>
 </div>
 
@@ -143,12 +142,10 @@ button.on{background:var(--red);border-color:var(--red);color:#fff}
         <div id="incoming" style="margin-top:6px"></div></div>
       <div class="box" id="ctBox"><h3>Contract</h3><div id="ct"></div></div>
       <div class="box" id="tradeBox">
-        <h3>Trade board <small>(binding · goods held until accepted or cancelled)</small></h3>
-        <div id="tradeForm" class="row">Give <input id="gq" type="number" min="1" value="10"><select id="gr"></select>
-          for <input id="wq" type="number" min="1" value="100"><select id="wr"></select>
-          <button data-act="post">Post</button></div>
+        <h3>Crystal Exchange <small>(shared by everyone · buying pushes the price up, selling pulls it down)</small></h3>
+        <div id="exInfo"></div>
+        <div id="exBtns" class="row" style="margin-top:6px"></div>
         <div id="tradeErr" class="neg" style="font-size:12px;margin-top:4px"></div>
-        <div id="offers" style="margin-top:6px"></div>
       </div>
       <div class="box" id="feedBox"><h3>Feed</h3><div id="feed"></div></div>
     </div>
@@ -198,7 +195,7 @@ const CT_REWARD = 1.6;       // reward pool = 1.6 × (was 1.4 when any good coun
 const CT_REFUND = 0.5;       // failed contract: contributors get half their goods back
 const CT_PENALTY = 0.8, CT_PEN_SECS = 60; // failed contract: everyone's output ×0.8 for 60 s
 const RARE_MAX_COUNT = 3, RARE_MAX_LV = 3, SHIP_RARE = 2, SOLO_RARE_PRICE = 25;
-const RES = ['ore','ice','crystal','helium','plate','fuel','rocket','starship','satellite'];
+const RES = ['ore','ice','crystal','plate','fuel','rocket','starship','satellite'];
 const PROCESSED = ['plate','fuel','rocket']; // starships don't get the Spaceport bonus
 const PRICE = {ore:1, ice:1, crystal:12, helium:12, plate:5, fuel:5, rocket:40, starship:325, satellite:100};
 const RICON = {ore:'🪨', ice:'🧊', crystal:'💎', helium:'🌫️', plate:'🔩', fuel:'🧪', rocket:'🚀', starship:'🛸', satellite:'📡', cash:'$'};
@@ -213,7 +210,7 @@ const D = {
   cooler: {n:'AI Core',        i:'🧠', c:150, k:'boost', d:'+40% speed to each adjacent Foundry, Electrolyzer, Rocket Yard or Starship Yard.'},
   asm:    {n:'Rocket Yard',    i:'🚀', c:400, k:'proc', inp:{plate:1,fuel:1}, out:'rocket', r:0.3, both:true, d:'1 plate + 1 fuel → 1 rocket (0.3/s). Needs an adjacent Foundry AND Electrolyzer; +50% per extra pair.'},
   market: {n:'Spaceport',      i:'🛰️', c:300, k:'sell', d:'Plates, fuel and rockets you sell get +25% price per adjacent Foundry/Electrolyzer/Rocket Yard/Starship Yard. Your best Spaceport counts. (Starships always sell at $325.)'},
-  cmine:  {n:'Crystal Mine',   i:'💎', c:150, k:'ext', out:'crystal', r:0.4, d:'Ferrous worlds only. Mines 0.4 crystals/s. Rare deposits are limited: max 3 per world, max level 3. +30% per adjacent Solar Array.'},
+  cmine:  {n:'Crystal Mine',   i:'💎', c:150, k:'ext', out:'crystal', r:0.4, d:'Mines 0.4 crystals/s. Starship Yards burn them; sell the rest on the Exchange. Max 3 mines, max level 3 (Rare Belt: 6, level 4). +30% per adjacent Solar Array.'},
   siphon: {n:'Helium Siphon',  i:'🌫️', c:150, k:'ext', out:'helium',  r:0.4, d:'Glacial worlds only. Siphons 0.4 helium-3/s. Rare deposits are limited: max 3 per world, max level 3. +30% per adjacent Solar Array.'},
   fusion: {n:'Fusion Reactor', i:'⚛️', c:0, k:'boost', unique:true, d:'Auction prize, one per match: +60% speed to every adjacent Drill, Harvester, Rare Mine or processor.'},
   core:   {n:'Deep Core Drill',i:'🌋', c:0, k:'ext', unique:true, outs:{ore:2,ice:2}, d:'Auction prize, one per match: digs 2 ore AND 2 ice per second and counts as a supplier for Foundries and Electrolyzers. +30% per adjacent Solar Array.'},
@@ -257,10 +254,12 @@ function makeDeposits(seed){ const r=seededRand(seed); let cells;
     for(const [t,v] of Object.entries(DEPOSITS)) for(let k=0;k<v.k;k++){ const j=Math.floor(r()*free.length); cells[free.splice(j,1)[0]]=t; }
     if(depositsOk(cells)) return cells; }
   return cells; }
+// One world type for everyone (Dec 2026): the two-planet split and direct trades were removed; rare now comes from your
+// own Crystal Mines and the shared Exchange. 'ferrous'/'glacial' stay as aliases so old saves still load.
 const PLANETS = {
-  ferrous:{n:'Ferrous Asteroid', i:'🪨', mult:{mine:1.5, quarry:0.7}, native:'cmine'},
-  glacial:{n:'Glacial Moon',     i:'🧊', mult:{mine:0.7, quarry:1.5}, native:'siphon'}
+  colony: {n:'Colony',          i:'🪨', mult:{}, native:'cmine'},
 };
+PLANETS.ferrous=PLANETS.colony; PLANETS.glacial=PLANETS.colony;
 
 // ============ NETWORK BACKENDS ============
 function LocalNet(){
@@ -318,11 +317,11 @@ function newState(planet, startAt, length, solo, trait, seed, rareX){
   s.occ=Array(N*N).fill(-1); s.tokens={}; s.globalMult=1; s.saleBonus=1; s.firewall=0; s.sealed=null; s.attacks=[]; s.aim=null; s.lastTarget=null; s.embargoUntil=0; s.immuneUntil=0;
   return s;
 }
-const foreignRare=()=>S.planet==='ferrous'?'helium':'crystal';
+const foreignRare=()=>'crystal';
 const isRareMine=t=>t==='cmine'||t==='siphon';
 const shipRare=()=>S.trait==='wright'?1:SHIP_RARE;
 const rareCap=()=>S.trait==='belt'?6:RARE_MAX_COUNT, rareLv=()=>S.trait==='belt'?4:RARE_MAX_LV;
-const ownRare=()=>S.planet==='ferrous'?'crystal':'helium';
+const ownRare=()=>'crystal';
 const procInp=t=>t==='ship'?{rocket:1,[foreignRare()]:shipRare()}:t==='sat'?{plate:2,[ownRare()]:1}:D[t].inp;
 const maxLv=m=>isRareMine(m.type)?rareLv():MAXLV;
 const BP_ALL=['sat','driver','drones','ring','dome','lab'], BP_DEAL=3;
@@ -380,7 +379,7 @@ function info(i){
   if(m.blk&&m.blk>S.t) return {s:0, st:'BLOCKED '+Math.ceil(m.blk-S.t)+'s', bad:true, blk:true};
   if(m.off>S.t) return {s:0, st:'moving '+Math.ceil(m.off-S.t)+'s'};
   if(d.k==='ext'){ const g=adj(i,['gen']), gb=0.3; const pm=PLANETS[S.planet].mult[m.type]||1;
-    const tr=(m.type==='cmine'||m.type==='siphon')?S.rareX:1, dep=onDep(i,'vein')?1.6:1;
+    const tr=1, dep=onDep(i,'vein')?1.6:1;
     return {s:lvlM(m)*(1+gb*g)*pm*tr*dep*boostX(i)*Math.pow(GROW_X,m.g||0), st:g?`+${Math.round(g*gb*100)}% ${px('gen')}`:''}; }
   if(d.k==='proc'){
     const n=d.both?Math.min(adj(i,['smelter']),adj(i,['fab'])):adj(i,d.sup);
@@ -401,7 +400,7 @@ function ringsNear(i){ let n=0; const mine=cellsOf(i);
 function boostX(i){ return (1+0.6*adj(i,['fusion']))*(1+0.2*ringsNear(i))*(S.globalMult||1); }
 function driverMult(){ let b=1; for(let i=0;i<S.grid.length;i++) if(S.grid[i]&&S.grid[i].type==='driver'&&on(i)) b=Math.max(b,info(i).s); return b; }
 function spaceportMult(){ let b=1; for(let i=0;i<S.grid.length;i++) if(S.grid[i]&&S.grid[i].type==='market'&&on(i)) b=Math.max(b,info(i).s); return b; }
-const sellPrice=r=>PRICE[r]*(PROCESSED.includes(r)?spaceportMult():1)*(r==='ore'||r==='ice'?driverMult():1)*(S.saleBonus||1)*(S.trait==='hub'&&(r==='plate'||r==='fuel')?1.2:1)*(inLaunch()&&(r==='rocket'||r==='starship')?LAUNCH_MULT:1);
+const sellPrice=r=>r==='crystal'?exPrice()*(1-EX_SPREAD):PRICE[r]*(PROCESSED.includes(r)?spaceportMult():1)*(r==='ore'||r==='ice'?driverMult():1)*(S.saleBonus||1)*(S.trait==='hub'&&(r==='plate'||r==='fuel')?1.2:1)*(inLaunch()&&(r==='rocket'||r==='starship')?LAUNCH_MULT:1);
 
 function tick(dt){
   S.t+=dt;
@@ -425,7 +424,7 @@ function tick(dt){
 }
 const escrowValue=()=>{ if(!room) return 0; let v=0; const au=room.auction;
   if(au&&au.status==='open'){ if(au.high&&au.high.uid===ME&&!au.sealed) v+=au.high.amt; } if(S.sealed&&au&&S.sealed.id===au.id&&!['sold','nosale'].includes(au.status)) v+=S.sealed.amt;
-  if(!room.offers) return v; for(const o of Object.values(room.offers)) if(o.from===ME&&o.status==='open') v+=o.give.r==='cash'?o.give.q:o.give.q*PRICE[o.give.r]; return v; };
+  return v; };
 const inLaunch=()=>S&&S.t>=S.length-LAUNCH_SECS;
 const netWorth=()=>S.cash+RES.reduce((a,r)=>a+S.stock[r]*PRICE[r],0)+(inLaunch()?1:0.5)*S.grid.reduce((a,m)=>a+(m?m.spent:0),0)+escrowValue();
 
@@ -459,40 +458,50 @@ function growInto(j){ const a=S.mode.grow, m=S.grid[a]; if(!growCells(a).include
   const na=m.cells[0]; if(na!==a){ S.grid[a]=null; S.grid[na]=m; } reindex(); S.sel=na; S.mode=null; }
 function upgrade(){ const m=S.grid[S.sel]; if(!m||m.lvl>=maxLv(m)) return; const c=upCost(m); if(S.cash>=c){ S.cash-=c; m.spent+=c; m.lvl++; } }
 function sellMachine(){ const m=S.grid[S.sel]; if(!m) return; S.cash+=Math.round(m.spent*0.5); S.grid[S.sel]=null; reindex(); S.sel=-1; }
-function sellRes(r,f){ const q=S.stock[r]*f; S.cash+=q*sellPrice(r); S.stock[r]-=q; }
+function sellRes(r,f){ if(r==='crystal') return exTrade(-Math.floor(S.stock.crystal*f)); const q=S.stock[r]*f; S.cash+=q*sellPrice(r); S.stock[r]-=q; }
 const have=r=>r==='cash'?S.cash:S.stock[r];
 const credit=(r,q)=>{ if(r==='cash') S.cash+=q; else S.stock[r]+=q; };
 const fmtGood=(r,q,tok)=>r==='cash'?`$${q}`:tok?`${q} [${r}]`:`${q} ${RICON[r]}`;
 
-// ============ TRADING ============
+// ============ CRYSTAL EXCHANGE (shared market, replaces direct trades) ============
+// One lobby-wide price in room.ex.p. Every buy multiplies it by exp(q/depth), every sell divides it; the host pulls it back
+// toward EX_BASE a little every second. You buy at price ×(1+EX_SPREAD) and sell at ×(1-EX_SPREAD), so flipping loses money.
+const EX_BASE = 15, EX_SPREAD = 0.1, EX_MIN = 4, EX_MAX = 80, EX_REVERT = 0.02;
+const EX_KEEP = 20, EX_SELL_ABOVE = 40; // auto-buy keeps at least 20 crystals; auto-sell sells everything above 40
+const exDepth=()=>Math.max(60, 25*Object.keys((room&&room.players)||{}).length); // crystals it takes to move the price ~2.7x
+const exPrice=()=>S.solo?(S.exP||EX_BASE):((room&&room.ex&&room.ex.p)||EX_BASE);
 const myName=()=>(room&&room.players&&room.players[ME]&&room.players[ME].name)||'You';
 function feed(m){ NET.push(rp('log'),{t:now(),m}); }
-function postOffer(){
-  const g={r:$('gr').value,q:Math.floor(+$('gq').value)}, w={r:$('wr').value,q:Math.floor(+$('wq').value)};
-  const err=$('tradeErr'); err.textContent='';
-  if(embargoed()) return err.textContent=`Embargoed! No trading for ${Math.ceil((S.embargoUntil-now())/1000)}s.`;
-  if(!(g.q>0&&w.q>0)) return err.textContent='Quantities must be at least 1.';
-  if(g.r===w.r) return err.textContent='Pick two different goods.';
-  if(have(g.r)<g.q) return err.textContent=`You only have ${fmt(have(g.r))} ${RNAME[g.r].toLowerCase()}.`;
-  credit(g.r,-g.q); // escrow
-  NET.push(rp('offers'),{from:ME,fromName:myName(),give:g,want:w,status:'open',t:now()});
-  feed(`[cash] ${myName()} offers ${fmtGood(g.r,g.q,1)} for ${fmtGood(w.r,w.q,1)}`);
+let exBusy=false;
+async function exTrade(q){ // q>0 buy, q<0 sell
+  if(exBusy||!q||S.over) return; const err=$('tradeErr'); if(err) err.textContent='';
+  if(!S.solo&&embargoed()) return err.textContent=`Embargoed! No Exchange for ${Math.ceil((S.embargoUntil-now())/1000)}s.`;
+  const p0=exPrice(), unit=q>0?p0*(1+EX_SPREAD):p0*(1-EX_SPREAD);
+  if(q>0&&S.cash<q*unit) q=Math.floor(S.cash/unit); if(q<0) q=-Math.min(-q,Math.floor(S.stock.crystal)); if(!q) return;
+  if(S.solo){ S.exP=Math.min(EX_MAX,Math.max(EX_MIN,p0*Math.exp(q/60))); S.cash-=q*unit; S.stock.crystal+=q; return; }
+  exBusy=true; let paid=0;
+  const res=await NET.tx(rp('ex'),x=>{ x=x||{p:EX_BASE}; const p=x.p||EX_BASE; paid=q>0?p*(1+EX_SPREAD):p*(1-EX_SPREAD);
+    x.p=Math.min(EX_MAX,Math.max(EX_MIN,p*Math.exp(q/exDepth()))); x.vol=(x.vol||0)+Math.abs(q); return x; });
+  exBusy=false; if(!res.committed) return;
+  S.cash-=q*paid; S.stock.crystal+=q; stat('trade',Math.abs(q)*paid);
 }
-async function acceptOffer(id){
-  const o=room.offers[id]; if(!o||o.status!=='open'||o.from===ME||have(o.want.r)<o.want.q) return;
-  if(embargoed()){ $('tradeErr').textContent='Embargoed! You cannot trade right now.'; return; }
-  credit(o.want.r,-o.want.q);
-  const res=await NET.tx(rp('offers/'+id),c=>(c&&c.status==='open'&&c.from!==ME)?Object.assign(c,{status:'taken',taker:ME}):undefined);
-  if(!res.committed){ credit(o.want.r,o.want.q); return; }
-  credit(o.give.r,o.give.q);
-  const tv=(o.give.r==='cash'?o.give.q:o.give.q*PRICE[o.give.r])+(o.want.r==='cash'?o.want.q:o.want.q*PRICE[o.want.r]); stat('trade',tv);
-  NET.push(rp('inbox/'+o.from),{r:o.want.r,q:o.want.q,tv});
-  feed(`[deal] ${myName()} took ${o.fromName}'s ${fmtGood(o.give.r,o.give.q,1)} for ${fmtGood(o.want.r,o.want.q,1)}`);
+function exAuto(){ // runs every second: the idle-friendly way to use the Exchange
+  if(S.over) return; const c=S.stock.crystal;
+  if(S.exAutoBuy&&c<EX_KEEP) exTrade(Math.ceil(EX_KEEP-c));
+  else if(S.exAutoSell&&c>EX_SELL_ABOVE) exTrade(-Math.floor(c-EX_SELL_ABOVE));
 }
-async function cancelOffer(id){
-  const res=await NET.tx(rp('offers/'+id),c=>(c&&c.status==='open'&&c.from===ME)?Object.assign(c,{status:'cancelled'}):undefined);
-  if(res.committed){ const o=room.offers[id]; credit(o.give.r,o.give.q); }
+function exRevert(){ if(!room||!room.ex) return; NET.tx(rp('ex'),x=>{ if(!x) return undefined; x.p=x.p+(EX_BASE-x.p)*EX_REVERT; x.hist=((x.hist||[]).concat([Math.round(x.p*10)/10])).slice(-60); return x; }); }
+function renderExchange(){
+  const p=exPrice(), h=(!S.solo&&room&&room.ex&&room.ex.hist)||[], prev=h.length>10?h[h.length-11]:p, dir=p>prev*1.03?'<span class="neg">▲</span>':p<prev*0.97?'<span class="pos">▼</span>':'';
+  const lo=Math.min(...h,p), hi=Math.max(...h,p), W=160, H=26;
+  const spark=h.length>1?`<svg width="${W}" height="${H}" style="vertical-align:middle"><polyline fill="none" stroke="#00e5ff" stroke-width="2" points="${h.map((v,k)=>`${(k/(h.length-1)*W).toFixed(1)},${(H-2-(v-lo)/Math.max(1,hi-lo)*(H-4)).toFixed(1)}`).join(' ')}"/></svg>`:'';
+  $('exInfo').innerHTML=`${RICON.crystal} <b class="big">$${p.toFixed(1)}</b> ${dir} ${spark}<div class="help">Buy $${(p*(1+EX_SPREAD)).toFixed(1)} · sell $${(p*(1-EX_SPREAD)).toFixed(1)} · you have ${fmt(S.stock.crystal)}</div>`;
+  const dis=S.over||(!S.solo&&embargoed());
+  $('exBtns').innerHTML=`<button data-act="exb" data-q="10" ${dis||S.cash<10*p*1.1?'disabled':''}>Buy 10</button><button data-act="exb" data-q="-10" ${dis||S.stock.crystal<10?'disabled':''}>Sell 10</button>
+    <button data-act="exauto" data-k="exAutoBuy" class="${S.exAutoBuy?'on':''}" title="Keeps at least ${EX_KEEP} crystals in stock for your Starship Yards">Auto-buy</button>
+    <button data-act="exauto" data-k="exAutoSell" class="${S.exAutoSell?'on':''}" title="Sells every crystal above ${EX_SELL_ABOVE}">Auto-sell</button>`;
 }
+
 function processInbox(){
   const ib=room&&room.inbox&&room.inbox[ME]; if(!ib||!S) return;
   for(const [k,v] of Object.entries(ib)){ if(seenInbox.has(k)) continue; seenInbox.add(k); if(v.lot) applyLot(v); else if(v.sab) handleSabotage(v); else if(v.sabNote) sabNote(v.sabNote); else if(v.sabHit) stat('sab',1); else { credit(v.r,v.q); if(v.tv) stat('trade',v.tv); } NET.set(rp(`inbox/${ME}/${k}`),null); }
@@ -591,7 +600,7 @@ const LOTS={
   core:    {n:'Deep Core Drill',       i:'🌋', f:1.0, unique:true, d:D.core.d},
   exchange:{n:'Galactic Exchange Seat',i:'🏦', f:1.2, d:'Everything you sell (auto-sell and starships included) earns +30% for the rest of the match.'},
   chip:    {n:'Overclock Chip',        i:'💾', f:0.9, d:'All your machines run 15% faster for the rest of the match. Stacks if you win more.'},
-  cache:   {n:'Rare Cache',            i:'📦', f:0.5, d:'A crate of crystals and helium-3.'},
+  cache:   {n:'Rare Cache',            i:'📦', f:0.5, d:'A crate of crystals.'},
   rights:  {n:'Contract Rights',       i:'📜', f:0.6, d:'The next contract is yours alone: only you can deliver it and you keep the whole reward. If it fails, only you take the penalty.'},
 };
 function lobbyIncome(){ return Object.values(room.players||{}).reduce((a,p)=>a+Math.max(0,p.income||0),0); }
@@ -675,7 +684,7 @@ function applyLot(v){
   if(D[v.lot]&&D[v.lot].unique) S.tokens[v.lot]=(S.tokens[v.lot]||0)+1;
   else if(v.lot==='exchange') S.saleBonus*=1.3;
   else if(v.lot==='chip') S.globalMult*=1.15;
-  else if(v.lot==='cache'){ S.stock.crystal+=v.qty; S.stock.helium+=v.qty; }
+  else if(v.lot==='cache'){ S.stock.crystal+=2*v.qty; }
 }
 let aucShownId=null;
 function renderAuction(){
@@ -684,7 +693,7 @@ function renderAuction(){
   if(!a||!recent||S.over){ box.style.display='none'; return; }
   box.style.display='block'; const L=LOTS[a.lot];
   const left=Math.max(0,(a.end-now())/1000);
-  const what=a.lot==='cache'?`${a.qty} ${RICON.crystal} + ${a.qty} ${RICON.helium}`:L.d;
+  const what=a.lot==='cache'?`${2*a.qty} ${RICON.crystal}`:L.d;
   if(a.status==='reveal'){ $('aucInfo').innerHTML=`<span class="cy">OPENING SEALED BIDS...</span> ${L.i} <b>${L.n}</b>`; $('aucLive').innerHTML=''; $('aucSealed').style.display='none'; return; }
   if(a.status!=='open'){
     $('aucInfo').innerHTML=a.status==='sold'?`<span class="yel">SOLD!</span> <b>${esc(a.high.name)}</b> won ${L.i} <b>${L.n}</b> for <span class="big">$${fmt(a.high.amt)}</span>`:`No bids for ${L.i} ${L.n}`;
@@ -718,7 +727,7 @@ const SABS={
   bl:   {n:'Blockade line',f:0.02,  spr:'target', d:`Knock a whole row or column offline for ${LINE_DUR}s.`},
   radar:{n:'Radar 3×3',    f:0.005, spr:'radar',  d:'Reveal what is in a 3×3 area without damaging it.'},
   heist:{n:'Heist',        f:0.01,  spr:'heist',  d:`Steal ${HEIST*100}% of one resource.`},
-  embargo:{n:'Embargo',    f:0.007, spr:'embargo',d:`Block them from the trade board for ${EMBARGO}s.`},
+  embargo:{n:'Embargo',    f:0.007, spr:'embargo',d:`Lock them out of the Crystal Exchange for ${EMBARGO}s (auto-buy and auto-sell too).`},
 };
 const embargoed=()=>S.embargoUntil&&now()<S.embargoUntil;
 const sabOpenIn=()=>Math.max(0,SAB_OPEN-S.t);
@@ -778,7 +787,7 @@ function handleSabotage(v){ // runs in the TARGET's browser
     rec.txt=`heist: lost ${q} ${RNAME[r].toLowerCase()}`; feed(`[sab] Someone robbed ${myName()} of ${q} [${r}]`);
     back(`Heist on ${myName()}: you got ${q} ${RNAME[r].toLowerCase()}.`);
   } else if(v.sab==='embargo'){
-    S.embargoUntil=now()+EMBARGO*1000; rec.txt=`embargo: no trading for ${EMBARGO}s`; feed(`[sab] Someone put ${myName()} under embargo for ${EMBARGO}s`);
+    S.embargoUntil=now()+EMBARGO*1000; rec.txt=`embargo: no Exchange for ${EMBARGO}s`; feed(`[sab] Someone put ${myName()} under embargo for ${EMBARGO}s`);
   }
 }
 function sabNote(m){ sabMsg(m); }
@@ -827,7 +836,7 @@ function renderTarget(){
 const OBJ_BONUS = [0.10, 0.04];
 const OBJECTIVES = {
   hoarder:  {n:'Hoarder',       d:'Hold the most rockets at the end (rockets you keep are rockets you did not turn into starships).', stat:'rockets'},
-  broker:   {n:'Broker',        d:'Move the most value through accepted trades.',     stat:'trade'},
+  broker:   {n:'Broker',        d:'Move the most value through the Crystal Exchange.', stat:'trade'},
   contractor:{n:'Contractor',   d:'Deliver the most value to contracts.',             stat:'contract'},
   saboteur: {n:'Saboteur',      d:'Land the most sabotage attacks (blocked ones do not count).', stat:'sab'},
   collector:{n:'Collector',     d:'Win the most auctions.',                           stat:'auctions'},
@@ -884,12 +893,10 @@ function startMatch(){
   if(!room||room.host!==ME) return;
   const ids=Object.keys(room.players).sort(()=>Math.random()-0.5), up={state:'play',startAt:now()+4000,length:+$('lenSel').value};
   const tr=Object.keys(TRAITS).sort(()=>Math.random()-0.5);
-  // odd counts: the smaller side's rare mines produce x(bigger side / smaller side), so the rare everyone else needs isn't scarce
-  // (bot sims, 5 players: Ferrous/Glacial net worth 0.59 -> 1.04 with x1.5)
-  const nF=Math.ceil(ids.length/2), nG=Math.floor(ids.length/2), boostG=nG?nF/nG:1;
   up.bps=dealBlueprints(); // the same blueprints for everyone this match
   const gridSeed=1+Math.floor(Math.random()*2e9); // everyone plays the same grid this match, so grid luck can't decide it
-  ids.forEach((id,k)=>{ const pl=k%2?'glacial':'ferrous'; up[`players/${id}/planet`]=pl; up[`players/${id}/trait`]=tr[k%tr.length]; up[`players/${id}/seed`]=gridSeed; up[`players/${id}/rareX`]=pl==='glacial'?Math.round(boostG*100)/100:1; });
+  ids.forEach((id,k)=>{ up[`players/${id}/planet`]='colony'; up[`players/${id}/trait`]=tr[k%tr.length]; up[`players/${id}/seed`]=gridSeed; up[`players/${id}/rareX`]=1; });
+  up.ex={p:EX_BASE,t:now()};
   NET.update(`${DB_ROOT}rooms/${ROOM}`,up);
 }
 function onRoom(){
@@ -908,15 +915,12 @@ function startGame(planet,startAt,length,solo,trait,seed,rareX){
   if(!restored&&!solo) S.obj=Object.keys(OBJECTIVES)[crypto.getRandomValues(new Uint32Array(1))[0]%Object.keys(OBJECTIVES).length]; // chosen privately in this browser
   if(restored) setTimeout(()=>sabMsg&&S&&(S.sabMsg={m:'Factory restored from your last save.',t:now()}),0);
   $('objBadge').textContent=''; setTimeout(()=>{ if(S.obj){ $('objBadge').textContent='SECRET: '+OBJECTIVES[S.obj].n.toUpperCase(); $('objBadge').title=`Secret objective: ${OBJECTIVES[S.obj].d} Revealed at the end: be #1 among all players for a bonus of ${OBJ_BONUS[0]*100}% of the lobby's average net worth (#2: ${OBJ_BONUS[1]*100}%). Nobody else can see this.`; } },0);
-  $('traitBadge').textContent='TRAIT: '+TRAITS[S.trait].n.toUpperCase(); if(S.rareX>1) $('traitBadge').textContent+=` · SCARCE WORLD: RARE MINES x${S.rareX}`;
-  $('traitBadge').title=TRAITS[S.trait].d+(S.rareX>1?` Fewer players share your planet this match, so your rare mines produce x${S.rareX} to keep the trade balanced.`:'')+' Your grid also has rich veins (+60% extractors), thermal vents (+40% processors) and craters (no building).';
+  $('traitBadge').textContent='TRAIT: '+TRAITS[S.trait].n.toUpperCase(); 
+  $('traitBadge').title=TRAITS[S.trait].d+' Your grid also has rich veins (+60% extractors), thermal vents (+40% processors) and craters (no building).';
   $('lobby').style.display='none'; $('game').style.display='block';
-  ['lbBox','sabBox','ctBox','tradeBox','feedBox'].forEach(id=>$(id).style.display=solo?'none':'block');
-  const fr=planet==='ferrous'?'helium':'crystal';
-  D.ship.d=`1 rocket + ${shipRare()} ${RNAME[fr].toLowerCase()} → 1 starship worth $${PRICE.starship} (0.15/s). Needs an adjacent Rocket Yard. Your yard runs only on the OTHER world's rare (${RNAME[fr].toLowerCase()}), so you have to buy it from them.`+(solo?` In solo practice you can buy it from the Exchange for $${SOLO_RARE_PRICE} each.`:'');
+  ['lbBox','sabBox','ctBox','feedBox'].forEach(id=>$(id).style.display=solo?'none':'block');
+  D.ship.d=`1 rocket + ${shipRare()} crystals → 1 starship worth $${PRICE.starship} (0.15/s). Needs an adjacent Rocket Yard. Mine crystals yourself or buy them on the Crystal Exchange.`;
   $('planetBadge').innerHTML=`${PLANETS[planet].i} <b>${PLANETS[planet].n}</b>`;
-  const opts=['cash',...RES].map(r=>`<option value="${r}">${RNAME[r]}</option>`).join('');
-  $('gr').innerHTML=opts; $('wr').innerHTML=opts; $('gr').value=PLANETS[planet].native==='cmine'?'crystal':'helium'; $('wr').value='cash';
 }
 function endGame(){
   S.over=true; S.aim=null; $('auc').style.display='none'; $('tgt').style.display='none';
@@ -940,7 +944,7 @@ document.addEventListener('pointerdown',e=>{
   if(a==='create') createRoom(); else if(a==='join') joinRoom(); else if(a==='start') startMatch();
   else if(a==='solo'){ const sv=loadSave('oc_save_solo');
     if(sv&&sv.uid===ME&&Date.now()<sv.startAt+SOLO_LEN*1000) startGame(sv.s.planet,sv.startAt,SOLO_LEN,true,sv.s.trait,1,sv.s.rareX);
-    else startGame(Math.random()<0.5?'ferrous':'glacial',Date.now(),SOLO_LEN,true,Object.keys(TRAITS)[Math.random()*7|0],1+Math.floor(Math.random()*2e9)); }
+    else startGame('colony',Date.now(),SOLO_LEN,true,Object.keys(TRAITS)[Math.random()*7|0],1+Math.floor(Math.random()*2e9)); }
   else if(a==='resume'){ const name=getName(); if(name) enterRoom(el.dataset.code,name,el.dataset.uid); }
   else if(a==='home') location.reload();
   if(!S) return;
@@ -966,9 +970,8 @@ document.addEventListener('pointerdown',e=>{
   else if(a==='firewall') buyFirewall();
   else if(a==='reveal') revealAttacker(el.dataset.id);
   else if(a==='sbid') bidSealed();
-  else if(a==='post') postOffer();
-  else if(a==='accept') acceptOffer(el.dataset.id);
-  else if(a==='cancel') cancelOffer(el.dataset.id);
+  else if(a==='exb') exTrade(+el.dataset.q);
+  else if(a==='exauto'){ const k=el.dataset.k; S[k]=!S[k]; if(S[k]) S[k==='exAutoBuy'?'exAutoSell':'exAutoBuy']=false; }
   render();
 });
 document.addEventListener('contextmenu',e=>{ if(S){ e.preventDefault(); S.mode=null; } });
@@ -1030,7 +1033,7 @@ function render(){
     return `<tr><td>${RICON[r]} ${RNAME[r]}</td><td class="r">${fmt(S.stock[r])}</td>
       <td class="r ${rt>0.01?'pos':rt<-0.01?'neg':''}">${rt>=0?'+':''}${rt.toFixed(1)}</td><td class="r">$${p.toFixed(p%1?2:0)}</td>
       <td class="r"><button data-act="sellr" data-r="${r}" data-f="0.5" ${dis}>½</button> <button data-act="sellr" data-r="${r}" data-f="1" ${dis}>All</button></td>
-      <td class="r">${S.solo&&r===foreignRare()?`<button data-act="buyx" ${S.cash<SOLO_RARE_PRICE*10?'disabled':''} title="Solo Exchange: buy 10 for $${SOLO_RARE_PRICE*10}">+10</button> `:''}<button data-act="auto" data-r="${r}" class="${S.auto[r]?'on':''}">${S.auto[r]?'ON':'off'}</button></td></tr>`;
+      <td class="r">${false?`<button data-act="buyx" ${S.cash<SOLO_RARE_PRICE*10?'disabled':''} title="Solo Exchange: buy 10 for $${SOLO_RARE_PRICE*10}">+10</button> `:''}${r==='crystal'?'<small class="help">see Exchange</small>':`<button data-act="auto" data-r="${r}" class="${S.auto[r]?'on':''}">${S.auto[r]?'ON':'off'}</button>`}</td></tr>`;
   }).join('');
   const toks=Object.entries(S.tokens).filter(([,n])=>n>0).map(([t])=>`<button data-act="build" data-t="${t}" class="won ${S.mode&&S.mode.build===t?'on':''}" title="${esc(D[t].d)}">WON ${D[t].i} ${D[t].n} <b>won</b></button>`).join('');
   $('shop').innerHTML=toks+shopOrder().map((t,k)=>{ const c=buildCost(t), full=isRareMine(t)&&count(t)>=rareCap();
@@ -1049,6 +1052,7 @@ function render(){
       ${canGrow(m)?`<button data-act="grow" ${S.cash<uc||!growCells(S.sel).length?'disabled':''} title="Upgrade AND take over an empty neighbouring cell: an extra ×${GROW_X} and more neighbours, but it uses space">Expand $${fmt(uc)} (E)</button>`:''}
       <button data-act="move">Move (M)</button><button data-act="sellm">Sell +$${Math.round(m.spent*0.5)}</button></div>`;
   } else sp.innerHTML='<span class="help">Click a machine to inspect it. Neighbours it touches are outlined in blue.</span>';
+  renderExchange();
   if(!S.solo&&room) renderSocial();
 }
 function renderSocial(){
@@ -1057,12 +1061,6 @@ function renderSocial(){
   revealMyBid(); settleMySealedBid();
   renderContract(); renderAuction(); renderSabotage(); renderTarget();
   $('pen').textContent=penalized()?`!! CONTRACT FAILED: OUTPUT −${Math.round((1-CT_PENALTY)*100)}% (${Math.ceil((room.penaltyUntil-now())/1000)}s)`:'';
-  const offers=Object.entries(room.offers||{}).filter(([,o])=>o.status==='open').sort((a,b)=>a[1].t-b[1].t);
-  $('offers').innerHTML=offers.length?offers.map(([id,o])=>{
-    const mine=o.from===ME, can=!mine&&have(o.want.r)>=o.want.q&&!S.over&&!embargoed();
-    return `<div class="offer"><span>${mine?'<span class="me">You</span>':esc(o.fromName)} give <b>${fmtGood(o.give.r,o.give.q)}</b> for <b>${fmtGood(o.want.r,o.want.q)}</b></span>
-      ${mine?`<button data-act="cancel" data-id="${id}">Cancel</button>`:`<button data-act="accept" data-id="${id}" ${can?'':'disabled'}>Accept</button>`}</div>`;
-  }).join(''):'<span class="help">No open offers. Post one above.</span>';
   const log=Object.values(room.log||{}).sort((a,b)=>b.t-a.t).slice(0,8);
   $('feed').innerHTML=log.map(l=>`<div>${rich(l.m)}</div>`).join('')||'<span class="help">Nothing yet.</span>';
   if(S.over){ const ob=objectiveResults(ps), fin=ps.map(p=>({...p,tot:(p.nw||0)+((ob[p.id]&&ob[p.id].bonus)||0)})).sort((a,b)=>b.tot-a.tot);
@@ -1083,13 +1081,14 @@ function actingHost(){ if(!room||room.state!=='play') return false; if(room.host
   const order=Object.entries(room.players||{}).filter(([id])=>id!==room.host).sort((a,b)=>a[1].joinedAt-b[1].joinedAt);
   return order.length&&order[0][0]===ME; }
 document.addEventListener('visibilitychange',()=>{ if(S&&!S.over&&!document.hidden){ advance(); render(); } });
-let lastSnap=0, lastHost=0, lastSave=0;
+let lastSnap=0, lastHost=0, lastSave=0, lastEx=0;
 setInterval(()=>{
   if(!S||S.over) { if(S&&S.over&&!S.solo&&room) renderSocial(); return; }
   const real=performance.now();
   if(!S.solo&&now()<S.startAt){ render(); return; }
   advance(); // catch up on all elapsed time, even after the tab was in the background
-  if(!S.solo&&real-lastHost>1000){ lastHost=real; if(actingHost()) hostTick(); if(room&&room.host===ME) NET.update(`${DB_ROOT}rooms/${ROOM}`,{hostBeat:now()}); }
+  if(real-lastEx>1000){ lastEx=real; exAuto(); if(S.solo&&S.exP) S.exP+=(EX_BASE-S.exP)*EX_REVERT; }
+  if(!S.solo&&real-lastHost>1000){ lastHost=real; if(actingHost()){ hostTick(); exRevert(); } if(room&&room.host===ME) NET.update(`${DB_ROOT}rooms/${ROOM}`,{hostBeat:now()}); }
   if(!S.solo&&real-lastSnap>2000){ lastSnap=real; NET.update(rp(`players/${ME}`),{nw:Math.round(netWorth()),income:Math.round(S.cashRate)}); }
   if(real-lastSave>SAVE_EVERY){ lastSave=real; saveGame(); }
   if(S.t>=S.length) endGame();
@@ -1165,7 +1164,7 @@ function applySkin(){
   for(const t in D) D[t].i=px(t);
   for(const r of RES) RICON[r]=px(r);
   for(const l in LOTS) LOTS[l].i=px(l);
-  for(const p in PLANETS) PLANETS[p].i=px(p);
+  PLANETS.colony.i=px('ferrous');
   buildTargetGrid();
   document.querySelectorAll('img[data-spr]').forEach(im=>im.src=SPR[im.dataset.spr]);
   startStars();

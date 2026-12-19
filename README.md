@@ -1,6 +1,6 @@
 # Overclock: Space Race
 
-Multiplayer rooms (2–6 players), planets with rare resources, a binding trade board, public contracts, auctions, sabotage, and a live leaderboard.
+Multiplayer rooms (2–6 players), one shared world type, a shared Crystal Exchange, blueprints, public contracts, auctions, sabotage, and a live leaderboard.
 
 ## Play
 **https://iskewb.github.io/overclock/**: create a room, share the 4-letter code, and everyone joins from that link.
@@ -15,10 +15,10 @@ To test alone with several tabs and no internet database, add `?local` to the ad
 
 ## How a match works
 - Host creates a room and shares the 4-letter code; host picks 10/15/20 minutes (15 is the default) and starts.
-- Players are split between **Ferrous Asteroid** (ore ×1.5, ice ×0.7, can build 💎 Crystal Mines) and **Glacial Moon** (ice ×1.5, ore ×0.7, can build 🌫️ Helium Siphons).
-- The **Starship Yard** (🛸, $325 each) turns 1 rocket + 2 of the **other** world's rare into a starship: Ferrous yards burn helium-3, Glacial yards burn crystals. Your own rare is only worth selling.
-- Rare deposits are limited: at most 3 Crystal Mines / Helium Siphons per world, max level 3.
-- **Trades are binding:** posting an offer locks up what you're giving; it goes to whoever accepts first, or comes back if you cancel. Escrowed goods still count toward your net worth.
+- Everyone plays the same kind of world (the Ferrous/Glacial split and direct trades were removed in Dec 2026: haggling over fixed amounts didn't fit an economy that flows per second).
+- The **Starship Yard** (🛸, $325 each) turns 1 rocket + 2 💎 crystals into a starship. Mine crystals yourself (at most 3 Crystal Mines, max level 3) or buy them on the Exchange.
+- **Crystal Exchange:** one lobby-wide price (starts at $15). Buying pushes it up, selling pulls it down (a buy of 25 × players crystals moves it about 2.7×), and it drifts back toward $15 by 2% a second. You buy 10% above and sell 10% below the price. **Auto-buy** keeps 20 crystals in stock; **Auto-sell** sells everything above 40. Selling crystals from the Resources table also goes through the Exchange.
+- So players affect each other through the price: if everyone builds Starship Yards, crystals get expensive; whoever over-mined can cash in. Tuning: `EX_*` constants.
 - **Contracts:** from 2:30, the host's browser posts a public contract every 2 minutes (90 s to fill). It asks for about 45 seconds of the whole lobby's income.
   - The last contract always ends before the Grand Launch starts.
   - It asks for **one specific good**, announced 60 s before it opens ("NEXT: Hull plates in 45s"), so you can stockpile or pivot. The good comes from a list that changes over the match: early ore, ice, plates or fuel; mid-game plates, fuel or rockets; late rockets or starships.
@@ -34,7 +34,7 @@ To test alone with several tabs and no internet database, add `?local` to the ad
   - The winner of an auction sits out the next one.
 - **Sabotage** (opens at 3:00): pick a target in the Sabotage panel. Prices are a percentage of the **target's** net worth, so hitting the leader costs the most.
   - **Blockades:** aim at a blank copy of their 6×6 grid and fire a 1×1 (0.7%), 2×2 (1.5%) or full row/column (2%) strike. Machines hit go offline for 20 s (12 s for a line), and anything relying on them loses its bonus too. Your hits and misses stay on that player's targeting map, Battleship-style, but they may rearrange since.
-  - **Radar 3×3** (0.5%) reveals an area without damage. **Heist** (1%) steals 8% of a resource you choose. **Embargo** (0.7%) locks them out of the trade board for 30 s.
+  - **Radar 3×3** (0.5%) reveals an area without damage. **Heist** (1%) steals 8% of a resource you choose. **Embargo** (0.7%) locks them out of the Crystal Exchange for 30 s.
   - **Defenses:** a **Firewall** (1.5% of your own net worth) blocks the next attack. A **Decoy** ($60, Build panel) looks like a real machine to blockades and radar.
   - After being hit, a player is immune for 30 s. With 3+ players you can't hit the same person twice in a row.
   - Attacks are announced in the feed but anonymous. The victim can pay 1% of their net worth to **Reveal** the attacker to everyone.
@@ -42,9 +42,8 @@ To test alone with several tabs and no internet database, add `?local` to the ad
 - **Expand (late game):** from level 3, a machine can **Expand** instead of a plain upgrade (button or **E**): same price, it takes over an empty neighbouring cell, gains the level and runs ×1.3 faster, and its new cell reaches new neighbours. It trades space for output.
 - **Machine shapes:** big machines cover several cells: Foundry and Electrolyzer 1×2, Rocket Yard an L of 3, Spaceport 1×2, Starship Yard 2×2 (everything else is 1×1). Rotate with **R** or the Rotate button. On a phone, the first tap shows the outline and a tap on the outline builds it. A machine counts each different neighbour touching any of its edges once, and gets a vein or vent bonus if any of its cells covers one. A blockade on any cell knocks out the whole machine, so a big yard is a big target. A Decoy takes the shape of whatever it pretends to be (pick it while placing).
 - **Every world is different:** each player gets a random **trait** (shown in the header). Each one changes what is worth building or where it fits: **Rare Belt** (6 rare mines up to level 4: you're the supplier), **Solar Belt** (Solar Arrays also boost Foundries and Electrolyzers), **Low Gravity** (Rocket Yards are 1×2), **Shipwright Guild** (starships need 1 rare, yards cost 50% more), **Machine Minds** (AI Cores reach diagonals, +30% each), **Crater Rights** (one-cell machines can go on craters), **Trade Hub** (plates and fuel sell for 20% more, so selling them can beat rockets). Each match's grid has random **deposits**, and **every player gets the same grid** that match: 3 rich veins (+60% for extractors), 2 thermal vents (+40% for processors) and 2 craters where nothing can be built. The best layout changes every match. Grids follow fairness rules: no crater in the centre 4 cells, no vein or vent in a corner, every vein and vent has at least 3 buildable neighbours, and at least one vein touches a vent.
-- **Odd player counts:** planets still alternate, so one side has an extra player. The smaller side gets a **scarce world** bonus: its rare mines produce ×(bigger side ÷ smaller side), e.g. ×1.5 with 3 Ferrous and 2 Glacial. In bot sims this took a 5-player match from Ferrous at 59% of Glacial's net worth to 104%. With 3 players the lone player still does better (77%), so 4–6 players remains the target.
 - **Grand Launch:** the last 90 s of every match. Rockets and starships sell for ×1.5, and factories count at their full price in net worth (50% before that), so buying late never lowers your score. A countdown starts 30 s before, and the header flashes while it's live.
-- **Secret objectives:** each player's browser privately picks one (Hoarder: most rockets held at the end · Broker: most trade value · Contractor: most contract deliveries · Saboteur: most attacks landed · Collector: most auctions won · Planner: most empty buildable cells at the end). Every objective costs you something to chase; the old Fleet Admiral and Tycoon rewarded what everyone did anyway. Only you can see yours (header, gold). At the end everyone's stats are revealed: #1 among all players in your objective's stat earns 10% of the lobby's average net worth, #2 earns 4%. Two players can draw the same objective.
+- **Secret objectives:** each player's browser privately picks one (Hoarder: most rockets held at the end · Broker: most value moved through the Exchange · Contractor: most contract deliveries · Saboteur: most attacks landed · Collector: most auctions won · Planner: most empty buildable cells at the end). Every objective costs you something to chase; the old Fleet Admiral and Tycoon rewarded what everyone did anyway. Only you can see yours (header, gold). At the end everyone's stats are revealed: #1 among all players in your objective's stat earns 10% of the lobby's average net worth, #2 earns 4%. Two players can draw the same objective.
 - **Save and resume:** your factory is saved in your browser every 3 s. After a refresh or crash, the lobby shows **Resume match CODE as NAME**; if you closed the tab, the same button takes back your seat. Saves are deleted when the match ends.
 - Highest net worth when the clock hits zero wins.
 
@@ -62,7 +61,7 @@ The retro arcade skin is self-contained: the pixel sprites are drawn in code (`S
 - Contracts and auctions need the host to stay in the game, and they don't appear in solo practice.
 - In solo practice, the foreign rare can be bought from the Exchange for $25 each.
 
-## Balance (v3, from bot simulations of 4- and 6-player matches)
+## Balance (v3, from bot simulations of 4- and 6-player matches; historical, from the two-planet version with direct trades)
 - Starships use only the other world's rare. Without this, whoever built Starship Yards first used up their own rare and stopped selling, and the other world starved. With it, the two worlds end within about 10% of each other.
 - Rare deposits are capped (3 mines, level 3) and starships skip the Spaceport bonus. Without these limits, trading players ended 2.5–3.7× ahead of a world without trading.
 - At $325 per starship, trading players end about 1.7× ahead of a world without trading. A player who refuses to trade ends at about 60–72% of the traders, so trading is strongly rewarded without making it impossible to compete otherwise.
@@ -124,3 +123,5 @@ Traits, objectives, contracts and Expand were changed so that matches differ in 
 ## Blueprints (v8)
 Tuned with `sim/footprint.js '{"bp":["driver"],"growFrom":3,"growOpt":1,"growX":1.3}'` (greedy bot, 8 grids × 2 planets; baseline 1.17M):
 Mass Driver at +25%/neighbour doubled net worth, so it's +10% (+22%); Habitat Dome $4/s per kind (about +10–18%, bots build one); Satellite Works at $100 (+5%, built about half the time); Orbital Ring is neutral for the greedy bot because it can't plan a placement around it, so humans should do better. Research Lab and Repair Drones can't be valued by the bot (indirect effects). Watch for any blueprint that every player always buys.
+
+Note: `sim/footprint.js` still models rare as a fixed-price trade between two planets, so its numbers predate the one-world Exchange.
