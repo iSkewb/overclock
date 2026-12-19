@@ -125,3 +125,12 @@ Tuned with `sim/footprint.js '{"bp":["driver"],"growFrom":3,"growOpt":1,"growX":
 Mass Driver at +25%/neighbour doubled net worth, so it's +10% (+22%); Habitat Dome $4/s per kind (about +10–18%, bots build one); Satellite Works at $100 (+5%, built about half the time); Orbital Ring is neutral for the greedy bot because it can't plan a placement around it, so humans should do better. Research Lab and Repair Drones can't be valued by the bot (indirect effects). Watch for any blueprint that every player always buys.
 
 Note: `sim/footprint.js` still models rare as a fixed-price trade between two planets, so its numbers predate the one-world Exchange.
+
+## Territory mode (prototype, territory.html)
+A separate mode on one shared grid (10×10 for 2 players, 14×14 for 3–4, 16×16 for 5–6). The only placement rule: a new machine must share a side with one of your own machines. Territory is never tracked; space you wall off is yours because no rival machine can touch it.
+- Chain: Ore Drill (on ore) → Foundry (1×2, touching a Drill) → Rocket Yard (L, touching a Foundry). Crystal Mines sit on crystal and sell for $12. Solar Arrays +30% to touching producers. Pylons ($15) only extend reach: walls and blocks.
+- Strike: destroy any rival machine except a base, cost $40 + 40% of its value, 40 s cooldown. The owner gets 50% of its base cost back to rebuild, so a gap on a shared border becomes a race.
+- Jump: twice per match, build anywhere at ×2 cost (so nobody is boxed in for good).
+- Map: one quadrant generated and rotated 4 ways, so corner starts are equal; 5–6 players add two edge starts.
+- Bots (host adds them in the lobby) fill seats and are run by the host's browser. Test with `territory.html?local&speed=20`.
+- Bot games (Dec 2026): a 4-player 14×14 map is about 66% built by minute 6 and 79% by minute 12, so the land grab is the first half and border fights the second. Rooms share overclock/rooms/ with classic matches, marked kind:'territory'; the classic lobby redirects them.

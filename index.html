@@ -87,6 +87,7 @@ button.on{background:var(--red);border-color:var(--red);color:#fff}
   <div class="sub">SPACE RACE <span class="blink">_</span></div>
   <div class="invaders"><img class="px" data-spr="invader"><img class="px" data-spr="invader2"><img class="px" data-spr="invader"><img class="px" data-spr="invader2"><img class="px" data-spr="invader"></div>
   <a href="https://iskewb.github.io/game-night/guides/overclock.html" target="_blank" rel="noopener" style="display:inline-block;margin-bottom:12px;color:var(--yellow);font-family:'Press Start 2P',monospace;font-size:10px">HOW TO PLAY ?</a>
+  <a href="territory.html" style="display:inline-block;margin:0 0 12px 14px;color:var(--cyan);font-family:'Press Start 2P',monospace;font-size:10px">NEW: TERRITORY MODE &gt;</a>
   <div id="modeNote" class="note" style="display:none"></div>
   <div class="box">
     <div class="row"><input id="nameIn" placeholder="Your name" maxlength="14"></div><br>
@@ -886,6 +887,7 @@ function enterRoom(code,name,resumeUid){
   NET.on(`${DB_ROOT}rooms/${code}`, val=>{
     if(first){ first=false;
       if(!val){ ROOM=null; return lobbyErr('No room with that code.'); }
+      if(val.kind==='territory'){ location.href='territory.html?code='+code+(FORCE_LOCAL?'&local':''); return; }
       if(!(val.players&&val.players[ME])){
         // rejoining from a new tab: take back the seat this browser saved (the Resume button passes which one)
         if(val.state!=='lobby'&&resumeUid&&val.players&&val.players[resumeUid]){ ME=resumeUid; try{ sessionStorage.setItem('oc_uid',ME); }catch(e){} }
