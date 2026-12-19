@@ -53,7 +53,7 @@ button:hover:not(:disabled){background:var(--white);color:#000}
 button:disabled{opacity:.3;cursor:default}
 button.on{background:var(--red);border-color:var(--red);color:#fff}
 .shop{display:grid;grid-template-columns:1fr 1fr;gap:6px}.shop button{text-align:left;display:flex;align-items:center;gap:5px;min-width:0;font-size:8px;padding:5px 6px}.shop button span{display:flex;align-items:center;gap:5px;min-width:0}
-.shop button b{margin-left:auto;color:var(--yellow)}.shop button.won{border-color:var(--yellow)}
+.shop button b{margin-left:auto;color:var(--yellow)}.shop button.bp{border-color:var(--cyan)}.shop button.won{border-color:var(--yellow)}
 .desc{color:var(--muted);font-size:18px;margin:6px 0}.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .help{color:var(--muted);font-size:17px;line-height:1.2}
 .offer{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:4px 0;border-bottom:1px dashed var(--dim)}
@@ -198,12 +198,12 @@ const CT_REWARD = 1.6;       // reward pool = 1.6 × (was 1.4 when any good coun
 const CT_REFUND = 0.5;       // failed contract: contributors get half their goods back
 const CT_PENALTY = 0.8, CT_PEN_SECS = 60; // failed contract: everyone's output ×0.8 for 60 s
 const RARE_MAX_COUNT = 3, RARE_MAX_LV = 3, SHIP_RARE = 2, SOLO_RARE_PRICE = 25;
-const RES = ['ore','ice','crystal','helium','plate','fuel','rocket','starship'];
+const RES = ['ore','ice','crystal','helium','plate','fuel','rocket','starship','satellite'];
 const PROCESSED = ['plate','fuel','rocket']; // starships don't get the Spaceport bonus
-const PRICE = {ore:1, ice:1, crystal:12, helium:12, plate:5, fuel:5, rocket:40, starship:325};
-const RICON = {ore:'🪨', ice:'🧊', crystal:'💎', helium:'🌫️', plate:'🔩', fuel:'🧪', rocket:'🚀', starship:'🛸', cash:'$'};
-const RNAME = {ore:'Ore', ice:'Ice', crystal:'Crystals', helium:'Helium-3', plate:'Hull plates', fuel:'Rocket fuel', rocket:'Rockets', starship:'Starships', cash:'Cash'};
-const PROCS = ['smelter','fab','asm','ship'];
+const PRICE = {ore:1, ice:1, crystal:12, helium:12, plate:5, fuel:5, rocket:40, starship:325, satellite:100};
+const RICON = {ore:'🪨', ice:'🧊', crystal:'💎', helium:'🌫️', plate:'🔩', fuel:'🧪', rocket:'🚀', starship:'🛸', satellite:'📡', cash:'$'};
+const RNAME = {ore:'Ore', ice:'Ice', crystal:'Crystals', helium:'Helium-3', plate:'Hull plates', fuel:'Rocket fuel', rocket:'Rockets', starship:'Starships', satellite:'Satellites', cash:'Cash'};
+const PROCS = ['smelter','fab','asm','ship','sat'];
 const D = {
   mine:   {n:'Asteroid Drill', i:'⛏️', c:20,  k:'ext', out:'ore', r:1, d:'Mines ore. +30% per adjacent Solar Array.'},
   quarry: {n:'Ice Harvester',  i:'❄️', c:20,  k:'ext', out:'ice', r:1, d:'Harvests ice. +30% per adjacent Solar Array.'},
@@ -217,6 +217,13 @@ const D = {
   siphon: {n:'Helium Siphon',  i:'🌫️', c:150, k:'ext', out:'helium',  r:0.4, d:'Glacial worlds only. Siphons 0.4 helium-3/s. Rare deposits are limited: max 3 per world, max level 3. +30% per adjacent Solar Array.'},
   fusion: {n:'Fusion Reactor', i:'⚛️', c:0, k:'boost', unique:true, d:'Auction prize, one per match: +60% speed to every adjacent Drill, Harvester, Rare Mine or processor.'},
   core:   {n:'Deep Core Drill',i:'🌋', c:0, k:'ext', unique:true, outs:{ore:2,ice:2}, d:'Auction prize, one per match: digs 2 ore AND 2 ice per second and counts as a supplier for Foundries and Electrolyzers. +30% per adjacent Solar Array.'},
+  // ---- Blueprints: each match deals BP_DEAL of these to everyone (sim/footprint.js '{"bp":["driver"]}')
+  sat:    {n:'Satellite Works',i:'📡', c:500, k:'proc', bp:true, out:'satellite', r:0.2, sup:['smelter','core'], d:'2 hull plates + 1 of YOUR OWN rare → 1 satellite ($100, 0.2/s). Needs an adjacent Foundry. Rare you use here is rare you are not trading.'},
+  driver: {n:'Mass Driver',    i:'🎯', c:300, k:'drive', bp:true, d:'Ore and ice you sell earn +10% per Drill or Harvester touching it. Your best Mass Driver counts.'},
+  drones: {n:'Repair Drones',  i:'🛠️', c:250, k:'boost', bp:true, d:'Machines touching it cannot be knocked offline by blockades.'},
+  ring:   {n:'Orbital Ring',   i:'💫', c:600, k:'boost', bp:true, d:'+20% to every machine with a cell within 2 cells of it (counting diagonals).'},
+  dome:   {n:'Habitat Dome',   i:'🏠', c:500, k:'dome',  bp:true, d:'Earns $4/s for each DIFFERENT kind of machine touching it (×1.8 per level). Rewards mixed layouts.'},
+  lab:    {n:'Research Lab',   i:'🔬', c:400, k:'boost', bp:true, d:'Your upgrades cost 15% less (up to 2 Labs).'},
   decoy:  {n:'Decoy',          i:'?', c:60,  k:'boost', d:'Does nothing except fool enemy blockades and radar: they see it as a real machine and waste shots on it. Pick what it looks like; it takes that machine\'s shape.'},
   ship:   {n:'Starship Yard',  i:'🛸', c:1500,k:'proc', inp:null, out:'starship', r:0.15, sup:['asm'], d:''}
 };
@@ -315,9 +322,12 @@ const foreignRare=()=>S.planet==='ferrous'?'helium':'crystal';
 const isRareMine=t=>t==='cmine'||t==='siphon';
 const shipRare=()=>S.trait==='wright'?1:SHIP_RARE;
 const rareCap=()=>S.trait==='belt'?6:RARE_MAX_COUNT, rareLv=()=>S.trait==='belt'?4:RARE_MAX_LV;
-const procInp=t=>t==='ship'?{rocket:1,[foreignRare()]:shipRare()}:D[t].inp;
+const ownRare=()=>S.planet==='ferrous'?'crystal':'helium';
+const procInp=t=>t==='ship'?{rocket:1,[foreignRare()]:shipRare()}:t==='sat'?{plate:2,[ownRare()]:1}:D[t].inp;
 const maxLv=m=>isRareMine(m.type)?rareLv():MAXLV;
-const shopOrder=()=>['mine','quarry','gen','smelter','fab','cooler','asm','market',PLANETS[S.planet].native,'ship','decoy'];
+const BP_ALL=['sat','driver','drones','ring','dome','lab'], BP_DEAL=3;
+const dealBlueprints=()=>BP_ALL.slice().sort(()=>Math.random()-0.5).slice(0,BP_DEAL);
+const shopOrder=()=>['mine','quarry','gen','smelter','fab','cooler','asm','market',PLANETS[S.planet].native,'ship',...(S.bps||[]),'decoy'];
 
 // ============ FOOTPRINTS ============
 // Big machines take several cells. Offsets are [row,col]; R rotates. A machine is stored at its anchor cell
@@ -328,8 +338,9 @@ const SHAPES = {
   market:[[0,0],[0,1]],
   ship:[[0,0],[0,1],[1,0],[1,1]],
   asm2:[[0,0],[0,1]], // Low Gravity's Rocket Yard
+  sat:[[0,0],[0,1]], ring:[[0,0],[0,1],[1,0],[1,1]], dome:[[0,0],[0,1],[1,0],[1,1]],
 };
-const SHAPE_NAME = {smelter:'1×2', fab:'1×2', asm:'L', market:'1×2', ship:'2×2'};
+const SHAPE_NAME = {smelter:'1×2', fab:'1×2', asm:'L', market:'1×2', ship:'2×2', sat:'1×2', ring:'2×2', dome:'2×2'};
 function shapeRots(t){ const base=Array.isArray(t)?t:(SHAPES[t]||[[0,0]]), out=[], seen=new Set(); let sh=base;
   for(let k=0;k<4;k++){ const mr=Math.min(...sh.map(p=>p[0])), mc=Math.min(...sh.map(p=>p[1]));
     const n=sh.map(([r,c])=>[r-mr,c-mc]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]), key=JSON.stringify(n);
@@ -361,7 +372,7 @@ const adj=(i,ts)=>nbM(i).filter(j=>on(j)&&ts.includes(S.grid[j].type)).length;
 const lvlM=m=>Math.pow(LV_MULT,m.lvl-1);
 const count=t=>S.grid.filter(m=>m&&m.type===t).length;
 const buildCost=t=>Math.round(D[t].c*Math.pow(COST_GROWTH,count(t))*(S.trait==='wright'&&t==='ship'?1.5:1));
-const upCost=m=>Math.round((D[m.type].unique?400:D[m.type].c||60)*Math.pow(UP_COST,m.lvl));
+const upCost=m=>Math.round((D[m.type].unique?400:D[m.type].c||60)*Math.pow(UP_COST,m.lvl)*(1-0.15*Math.min(2,count('lab'))));
 const fmt=x=>x>=1e6?(x/1e6).toFixed(2)+'M':x>=1e4?(x/1e3).toFixed(1)+'k':x>=100?Math.floor(x):x.toFixed(1);
 
 function info(i){
@@ -378,19 +389,26 @@ function info(i){
     return {s:lvlM(m)*(1+0.5*(n-1))*(1+cb*cores)*tr*dep*boostX(i)*Math.pow(GROW_X,m.g||0), st:m.starved?'starved':'', bad:m.starved};
   }
   if(d.k==='sell'){ const p=adj(i,PROCS); return {s:1+0.25*p, st:`×${(1+0.25*p).toFixed(2)} price`}; }
+  if(d.k==='drive'){ const p=adj(i,['mine','quarry','core']); return {s:1+0.1*p, st:`×${(1+0.1*p).toFixed(1)} ore/ice`}; }
+  if(d.k==='dome'){ const kinds=new Set(nbM(i).filter(j=>on(j)).map(j=>S.grid[j].type)).size, v=4*kinds*lvlM(m)*boostX(i); return {s:v, st:`$${v.toFixed(1)}/s`}; }
   return {s:1, st:''};
 }
 // Machine Minds: AI Cores touching machine i by an edge or a corner
 function coresNear(i){ const set=new Set(); for(const c of cellsOf(i)){ const r=c/N|0, cc=c%N; for(let dr=-1;dr<=1;dr++) for(let dc=-1;dc<=1;dc++){ const rr=r+dr, c2=cc+dc; if((dr||dc)&&rr>=0&&c2>=0&&rr<N&&c2<N){ const k=S.occ[rr*N+c2]; if(k>=0&&k!==i&&on(k)&&S.grid[k].type==='cooler') set.add(k); } } } return set.size; }
-function boostX(i){ return (1+0.6*adj(i,['fusion']))*(S.globalMult||1); }
+function ringsNear(i){ let n=0; const mine=cellsOf(i);
+  for(let k=0;k<S.grid.length;k++){ const q=S.grid[k]; if(!q||q.type!=='ring'||k===i||!on(k)) continue;
+    if(mine.some(c=>q.cells.some(d=>Math.max(Math.abs((c/N|0)-(d/N|0)),Math.abs(c%N-d%N))<=2))) n++; } return n; }
+function boostX(i){ return (1+0.6*adj(i,['fusion']))*(1+0.2*ringsNear(i))*(S.globalMult||1); }
+function driverMult(){ let b=1; for(let i=0;i<S.grid.length;i++) if(S.grid[i]&&S.grid[i].type==='driver'&&on(i)) b=Math.max(b,info(i).s); return b; }
 function spaceportMult(){ let b=1; for(let i=0;i<S.grid.length;i++) if(S.grid[i]&&S.grid[i].type==='market'&&on(i)) b=Math.max(b,info(i).s); return b; }
-const sellPrice=r=>PRICE[r]*(PROCESSED.includes(r)?spaceportMult():1)*(S.saleBonus||1)*(S.trait==='hub'&&(r==='plate'||r==='fuel')?1.2:1)*(inLaunch()&&(r==='rocket'||r==='starship')?LAUNCH_MULT:1);
+const sellPrice=r=>PRICE[r]*(PROCESSED.includes(r)?spaceportMult():1)*(r==='ore'||r==='ice'?driverMult():1)*(S.saleBonus||1)*(S.trait==='hub'&&(r==='plate'||r==='fuel')?1.2:1)*(inLaunch()&&(r==='rocket'||r==='starship')?LAUNCH_MULT:1);
 
 function tick(dt){
   S.t+=dt;
   const pen=penalized()?CT_PENALTY:1;
   const g=S.grid, delta={}; RES.forEach(r=>delta[r]=0); const cash0=S.cash;
   for(let i=0;i<g.length;i++){ const m=g[i]; if(m&&D[m.type].k==='ext'){ const outs=D[m.type].outs||{[D[m.type].out]:D[m.type].r}, s=info(i).s; for(const [r,q] of Object.entries(outs)){ const a=q*s*dt*pen; S.stock[r]+=a; delta[r]+=a; } } }
+  for(let i=0;i<g.length;i++){ const m=g[i]; if(m&&m.type==='dome') S.cash+=info(i).s*dt*pen; }
   for(const t of PROCS) for(let i=0;i<g.length;i++){
     const m=g[i]; if(!m||m.type!==t) continue; const d=D[t];
     m.starved=false; const s=info(i).s; if(!s) continue;
@@ -750,7 +768,7 @@ function handleSabotage(v){ // runs in the TARGET's browser
       if(!m){ intel[c]={t:'miss',at:now()}; continue; }
       intel[c]={t:m.type==='decoy'?m.fake:m.type,at:now()};
       if(struck.has(k)) continue; struck.add(k); hits++;
-      if(v.sab!=='radar'&&m.type!=='decoy'){ m.blk=S.t+dur; m.off=Math.max(m.off,S.t+dur); } }
+      if(v.sab!=='radar'&&m.type!=='decoy'&&!(nbM(k).some(j=>on(j)&&S.grid[j].type==='drones'))){ m.blk=S.t+dur; m.off=Math.max(m.off,S.t+dur); } }
     NET.update(rp(`intel/${v.from}/${ME}`),intel);
     rec.txt=v.sab==='radar'?'radar scan of your factory':`${SABS[v.sab].n}: ${hits} hit${hits===1?'':'s'}`;
     feed(v.sab==='radar'?`[sab] Someone ran a radar scan on ${myName()}`:`[sab] Someone hit ${myName()} with a ${SABS[v.sab].n}: ${hits} hit${hits===1?'':'s'}`);
@@ -869,6 +887,7 @@ function startMatch(){
   // odd counts: the smaller side's rare mines produce x(bigger side / smaller side), so the rare everyone else needs isn't scarce
   // (bot sims, 5 players: Ferrous/Glacial net worth 0.59 -> 1.04 with x1.5)
   const nF=Math.ceil(ids.length/2), nG=Math.floor(ids.length/2), boostG=nG?nF/nG:1;
+  up.bps=dealBlueprints(); // the same blueprints for everyone this match
   const gridSeed=1+Math.floor(Math.random()*2e9); // everyone plays the same grid this match, so grid luck can't decide it
   ids.forEach((id,k)=>{ const pl=k%2?'glacial':'ferrous'; up[`players/${id}/planet`]=pl; up[`players/${id}/trait`]=tr[k%tr.length]; up[`players/${id}/seed`]=gridSeed; up[`players/${id}/rareX`]=pl==='glacial'?Math.round(boostG*100)/100:1; });
   NET.update(`${DB_ROOT}rooms/${ROOM}`,up);
@@ -884,6 +903,7 @@ function onRoom(){
 }
 function startGame(planet,startAt,length,solo,trait,seed,rareX){
   S=newState(planet,startAt,length,solo,trait,seed,rareX);
+  S.bps=solo?dealBlueprints():((room&&room.bps)||dealBlueprints());
   const restored=restoreInto(saveKey());
   if(!restored&&!solo) S.obj=Object.keys(OBJECTIVES)[crypto.getRandomValues(new Uint32Array(1))[0]%Object.keys(OBJECTIVES).length]; // chosen privately in this browser
   if(restored) setTimeout(()=>sabMsg&&S&&(S.sabMsg={m:'Factory restored from your last save.',t:now()}),0);
@@ -1015,7 +1035,7 @@ function render(){
   const toks=Object.entries(S.tokens).filter(([,n])=>n>0).map(([t])=>`<button data-act="build" data-t="${t}" class="won ${S.mode&&S.mode.build===t?'on':''}" title="${esc(D[t].d)}">WON ${D[t].i} ${D[t].n} <b>won</b></button>`).join('');
   $('shop').innerHTML=toks+shopOrder().map((t,k)=>{ const c=buildCost(t), full=isRareMine(t)&&count(t)>=rareCap();
     if(full) return `<button disabled title="${esc(D[t].d)}"><span>${(k+1)%10}. ${D[t].i} ${D[t].n}</span> <b>max ${rareCap()}</b></button>`;
-    return `<button data-act="build" data-t="${t}" class="${S.mode&&S.mode.build===t?'on':''}" ${S.cash<c?'disabled':''} title="${esc(D[t].d)}"><span>${k<10?(k+1)%10+'.':''} ${D[t].i} ${D[t].n}</span> <b>${SHAPE_NAME[t]?`<i class="shp">${SHAPE_NAME[t]}</i> `:''}$${fmt(c)}</b></button>`; }).join('');
+    return `<button data-act="build" data-t="${t}" class="${D[t].bp?'bp ':''}${S.mode&&S.mode.build===t?'on':''}" ${S.cash<c?'disabled':''} title="${esc(D[t].d)}"><span>${k<10?(k+1)%10+'.':''} ${D[t].i} ${D[t].n}</span> <b>${SHAPE_NAME[t]?`<i class="shp">${SHAPE_NAME[t]}</i> `:''}$${fmt(c)}</b></button>`; }).join('');
   const sp=$('selp');
   if(S.mode&&S.mode.grow!==undefined){ sp.innerHTML=`Tap a highlighted empty cell next to it: the machine grows into it, gains a level and runs ×${GROW_X} faster. Esc cancels.`; if(!S.solo&&room) renderSocial(); return; }
   const rotB=t=>sizeOf(t)>1?`<button data-act="rot">Rotate (R)</button> `:'';
@@ -1109,6 +1129,13 @@ exchange:['....YY....','..YYYYYY..','YYYYYYYYYY','.Y.Y..Y.Y.','.Y.Y..Y.Y.','.Y.Y
 chip:['.G.G.G.G..','GGGGGGGGG.','GgggggggG.','GgYYYYYgG.','GgYGGGYgG.','GgYYYYYgG.','GgggggggG.','GGGGGGGGG.','.G.G.G.G..'],
 cache:['..........','.OOOOOOOO.','.OrOOOOrO.','.OOrOOrOO.','.OOOrrOOO.','.OOrOOrOO.','.OrOOOOrO.','.OOOOOOOO.'],
 rights:['.WWWWWWW..','W.WWWWWW..','.WKKKKKW..','.WWWWWWW..','.WKKKKKW..','.WWWWWWW..','.WKKKRRW..','.WWWWRRWW.','..WWWWWW.W'],
+sat:['....C.....','...CWC....','..CWWWC...','...CWC....','....K.....','.KKKKKKK..','.KbBbBbK..','.KBbBbBK..','.KKKKKKK..','kkkkkkkkk.'],
+satellite:['BB......BB','BbB....BbB','BBB.KK.BBB','BbBKWWKBbB','BBBKWWKBBB','BbB.KK.BbB','BBB.K..BBB','BB..K...BB','....K.....','...KKK....'],
+driver:['........Y.','.......YO.','......YO..','.....KK...','....KK....','...KK.....','..KKK.....','.KKKKK....','KKKKKKK...','kkkkkkkk..'],
+drones:['.K......K.','KWK....KWK','.K......K.','..K.CC.K..','...KCCK...','...KCCK...','..K.KK.K..','.K......K.','KWK....KWK','.K......K.'],
+ring:['...PPPP...','.PP....PP.','P..MMMM..P','P.M....M.P','P.M.WW.M.P','P.M.WW.M.P','P.M....M.P','P..MMMM..P','.PP....PP.','...PPPP...'],
+dome:['...CCCC...','..CWWWWC..','.CWCCCCWC.','CWCGGGGCWC','CWCGYYGCWC','CCCGGGGCCC','KKKKKKKKKK','KWWKKKKWWK','KWWKKKKWWK','kkkkkkkkkk'],
+lab:['...KKKK...','....WW....','....WW....','...W..W...','...W..W...','..WGGGGW..','.WGGYGGGW.','.WGGGGYGW.','..WWWWWW..','..........'],
 decoy:['....OO....','...O..O...','...O.YO...','...O..O...','...OOOO...','..O.OO.O..','..O....O..','.OO.OO.OO.','.O..OO..O.','.OOOOOOOO.'],
 target:['....RR....','..RR..RR..','.R..RR..R.','.R.R..R.R.','RRRR..RRRR','.R.R..R.R.','.R..RR..R.','..RR..RR..','....RR....'],
 radar:['..GGGGGG..','.G......G.','G...GG...G','G..G..G..G','G..G.GGGGG','G...G.G..G','G.....G..G','.G....G.G.','..GGGGGG..'],

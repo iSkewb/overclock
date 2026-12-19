@@ -9,13 +9,16 @@ const TRAIT = ov.trait || 'none';
 const RARE_MAX_LV = TRAIT==='belt'?4:RARE_MAX_LV0, RARE_MAX_COUNT = TRAIT==='belt'?6:RARE_MAX_COUNT0;
 const SHIP_RARE = TRAIT==='wright'?1:2, PT_MULT = TRAIT==='hub'?(ov.hubX||1.4):1;
 const PRICE = {ore:1, ice:1, plate:5, fuel:5, rocket:40, starship:325};
-const BASE = {mine:20, quarry:20, gen:90, smelter:120, fab:120, cooler:150, asm:400, market:300, cmine:150, siphon:150, ship:1500, ...(ov.cost||{})};
+const BP = ov.bp || []; // blueprints in this match: sat, driver, ring, dome, lab (drones only matter vs sabotage)
+const BPX = {satP:90, driverB:0.25, ringB:0.15, domeC:3, labD:0.15, ...(ov.bpx||{})};
+const BASE = {sat:500, driver:300, ring:600, dome:500, lab:400, mine:20, quarry:20, gen:90, smelter:120, fab:120, cooler:150, asm:400, market:300, cmine:150, siphon:150, ship:1500, ...(ov.cost||{})};
 const UPBASE = {...BASE, ...(ov.upBase||{})};
 const SHAPES = ov.shapes === false ? {} : {
   smelter:[[0,0],[0,1]], fab:[[0,0],[0,1]],
   asm:[[0,0],[1,0],[1,1]],
   market:[[0,0],[0,1]],
   ship:[[0,0],[0,1],[1,0],[1,1]],
+  sat:[[0,0],[0,1]], ring:[[0,0],[0,1],[1,0],[1,1]], dome:[[0,0],[0,1],[1,0],[1,1]],
   ...(ov.shapeOver||{})
 };
 const PORT_CAP = ov.portCap || 99;
@@ -49,24 +52,31 @@ function speeds(S){
   const sp = S.ms.map(()=>0);
   S.ms.forEach((m,k)=>{ const ns = nbrs(S,k).map(q=>S.ms[q].t), cnt = ts=>ns.filter(t=>ts.includes(t)).length, L = Math.pow(LV_MULT, m.lvl-1)*Math.pow(ov.growX||1, m.g||0);
     if (['mine','quarry','cmine','siphon'].includes(m.t)) sp[k] = L*(1+0.3*cnt(['gen']))*(PL[S.pl][m.t]||1)*(hasDep(S,m,'vein')?1.6:1);
-    else if (['smelter','fab','asm','ship'].includes(m.t)){
-      const n = m.t==='smelter'?cnt(['mine']):m.t==='fab'?cnt(['quarry']):m.t==='asm'?Math.min(cnt(['smelter']),cnt(['fab'])):cnt(['asm']);
+    else if (['smelter','fab','asm','ship','sat'].includes(m.t)){
+      const n = m.t==='sat'?cnt(['smelter']):m.t==='smelter'?cnt(['mine']):m.t==='fab'?cnt(['quarry']):m.t==='asm'?Math.min(cnt(['smelter']),cnt(['fab'])):cnt(['asm']);
       const cores = TRAIT==='minds'?diagCores(S,k):cnt(['cooler']), sol = (TRAIT==='solar'&&(m.t==='smelter'||m.t==='fab'||(ov.solarAsm&&m.t==='asm')))?1+0.3*cnt(['gen']):1;
       sp[k] = n ? L*(1+0.5*(n-1))*(1+(TRAIT==='minds'?(ov.mindsB||0.3):0.4)*cores)*sol*(hasDep(S,m,'vent')?1.4:1) : 0; }
-    else if (m.t==='market') sp[k] = 1+0.25*Math.min(PORT_CAP, cnt(['smelter','fab','asm','ship'])); });
+    else if (m.t==='market') sp[k] = 1+0.25*Math.min(PORT_CAP, cnt(['smelter','fab','asm','ship','sat']));
+    else if (m.t==='driver') sp[k] = 1+BPX.driverB*cnt(['mine','quarry']);
+    else if (m.t==='dome') sp[k] = L*new Set(ns.filter(t=>t!=='dome')).size; });
+  // Orbital Ring: +x to every machine with a cell within 2 (Chebyshev) of a ring cell
+  const rings=S.ms.map((m,k)=>m.t==='ring'?k:-1).filter(k=>k>=0);
+  if(rings.length) S.ms.forEach((m,k)=>{ if(m.t==='ring'||!sp[k]||['market','driver'].includes(m.t)) return; let n=0;
+    for(const q of rings){ if(m.cells.some(c=>S.ms[q].cells.some(d=>Math.max(Math.abs((c/N|0)-(d/N|0)),Math.abs(c%N-d%N))<=2))) n++; } sp[k]*=1+BPX.ringB*n; });
   return sp; }
-const RATE = {mine:1, quarry:1, cmine:0.4, siphon:0.4, smelter:0.5, fab:0.5, asm:0.3, ship:0.15};
+const RATE = {sat:0.2, mine:1, quarry:1, cmine:0.4, siphon:0.4, smelter:0.5, fab:0.5, asm:0.3, ship:0.15};
 function income(S){ // steady-state $/s
   const sp = speeds(S), cap = {}; S.ms.forEach((m,k)=>cap[m.t]=(cap[m.t]||0)+RATE[m.t]*sp[k]||0);
-  let port = 1; S.ms.forEach((m,k)=>{ if(m.t==='market') port=Math.max(port,sp[k]); });
+  let port = 1, drv = 1, dome = 0; S.ms.forEach((m,k)=>{ if(m.t==='market') port=Math.max(port,sp[k]); if(m.t==='driver') drv=Math.max(drv,sp[k]); if(m.t==='dome') dome+=sp[k]*BPX.domeC; });
   const ore = cap.mine||0, ice = cap.quarry||0, own = (cap.cmine||0)+(cap.siphon||0);
   const plate = Math.min(cap.smelter||0, ore/2), fuel = Math.min(cap.fab||0, ice/2);
   const rocket = Math.min(cap.asm||0, plate, fuel), ship = Math.min(cap.ship||0, rocket);
-  return (ore-2*plate)*1 + (ice-2*fuel)*1 + own*RARE_P + (plate-rocket)*5*PT_MULT*port + (fuel-rocket)*5*PT_MULT*port + (rocket-ship)*40*port + ship*(325-SHIP_RARE*RARE_P);
+  const sat = Math.min(cap.sat||0, (plate-rocket)/2, own);
+  return dome + (ore-2*plate)*drv + (ice-2*fuel)*drv + (own-sat)*RARE_P + sat*BPX.satP - 2*sat*5*PT_MULT*port + (plate-rocket)*5*PT_MULT*port + (fuel-rocket)*5*PT_MULT*port + (rocket-ship)*40*port + ship*(325-SHIP_RARE*RARE_P);
 }
 const count=(S,t)=>S.ms.filter(m=>m.t===t).length;
 const buildCost=(S,t)=>Math.round(BASE[t]*Math.pow(COST_GROWTH,count(S,t)));
-const upCost=m=>Math.round(UPBASE[m.t]*Math.pow(UP_COST,m.lvl));
+const upCost=(m,S)=>Math.round(UPBASE[m.t]*Math.pow(UP_COST,m.lvl)*(S?1-BPX.labD*Math.min(2,count(S,'lab')):1));
 function placements(S, t, extraOcc){ const out=[];
   for (const sh of ROTS[t]) for (let a=0;a<N*N;a++){ const r0=a/N|0, c0=a%N, cells=[]; let ok=true;
     for (const [dr,dc] of sh){ const r=r0+dr, c=c0+dc; if(r>=N||c>=N){ok=false;break;} const i=r*N+c; if(S.occ[i]>=0||(S.dep[i]==='crater'&&!(TRAIT==='land'&&sh.length===1))||(extraOcc&&extraOcc.has(i))){ok=false;break;} cells.push(i); }
@@ -74,7 +84,7 @@ function placements(S, t, extraOcc){ const out=[];
 const GROW_FROM = ov.growFrom||99; // upgrading past this level needs an empty neighbouring cell, which the machine takes over
 function withM(S, adds, upIdx, growCell){ const T={...S, ms:S.ms.map(m=>({...m}))}; for(const a of adds) T.ms.push({t:a.t,lvl:1,cells:a.cells}); if(upIdx!=null){ T.ms[upIdx].lvl++; if(growCell!=null){ T.ms[upIdx].cells=[...T.ms[upIdx].cells,growCell]; T.ms[upIdx].g=(T.ms[upIdx].g||0)+1; } } T.occ=occOf(T); return T; }
 const freeNbrs=(S,k)=>{ const set=new Set(); for(const c of S.ms[k].cells) for(const j of NB[c]) if(S.occ[j]<0&&(S.dep[j]!=='crater'||TRAIT==='land')) set.add(j); return [...set]; };
-const TYPES = pl => ['mine','quarry','gen','smelter','fab','cooler','asm','market',PL[pl].native,'ship'];
+const TYPES = pl => ['mine','quarry','gen','smelter','fab','cooler','asm','market',PL[pl].native,'ship',...BP.filter(b=>b!=='drones'&&!(b==='lab'&&false))];
 const SMALL=['mine','quarry','gen','cooler','cmine','siphon'];
 function decide(S, left){
   const inc0 = income(S); let best=null; const byKey={};
@@ -88,8 +98,8 @@ function decide(S, left){
         for (const c2 of placements(T,pt)){ if(!c2.some(i=>cells.some(j=>NB[j].includes(i)))) continue;
           const T2=withM(T,[{t:pt,cells:c2}]); consider(income(T2)-inc0, c+pc, {adds:[{t,cells},{t:pt,cells:c2}]}); } } } }
   S.ms.forEach((m,k)=>{ const mx=(m.t==='cmine'||m.t==='siphon')?RARE_MAX_LV:MAXLV; if(m.lvl>=mx) return;
-    if(m.lvl>=GROW_FROM){ for(const g of freeNbrs(S,k)){ const T=withM(S,[],k,g); consider(income(T)-inc0, upCost(m), {up:k,grow:g}); } if(!ov.growOpt) return; }
-    const T=withM(S,[],k); consider(income(T)-inc0, upCost(m), {up:k}); });
+    if(m.lvl>=GROW_FROM){ for(const g of freeNbrs(S,k)){ const T=withM(S,[],k,g); consider(income(T)-inc0, upCost(m,S), {up:k,grow:g}); } if(!ov.growOpt) return; }
+    const T=withM(S,[],k); consider(income(T)-inc0, upCost(m,S), {up:k}); });
   if(best) best.alts=Object.values(byKey).sort((a,b)=>b.sc-a.sc).slice(0,LOOK_K); return best; }
 const LOOK_K=ov.lookK||3;
 function cloneS(S){ return {...S, ms:S.ms.map(m=>({...m,cells:m.cells})), occ:[...S.occ], log:[]}; }
@@ -100,7 +110,7 @@ function run(seed, pl, maxSmall=99){
   const used = S.occ.filter(x=>x>=0).length, free = S.occ.filter((x,i)=>x<0&&S.dep[i]!=='crater').length;
   return {S, nw, used, free, ups:S.log.filter(l=>l[1][0]==='^').length, builds:S.log.filter(l=>l[1][0]!=='^').length,
     order:S.log.slice(0,14).map(l=>l[1]).join(' '), last3:S.log.filter(l=>l[0]>=GAME-180).length,
-    yards:count(S,'asm')+'/'+count(S,'ship'), port:count(S,'market'), late:S.log.filter(l=>l[0]>=GAME*2/3).map(l=>l[1][0]==='^'?'^':'b').join('')};
+    yards:count(S,'asm')+'/'+count(S,'ship'), bpUse:BP.map(b=>b+count(S,b)).join(','), port:count(S,'market'), late:S.log.filter(l=>l[0]>=GAME*2/3).map(l=>l[1][0]==='^'?'^':'b').join('')};
 }
 function finish(S){
   let plan=S.forced||null; S.forced=null;
@@ -121,6 +131,6 @@ const seeds = ov.seeds || 6, res=[];
 if (ov.one){ const [sd,pl]=ov.one; const r=run(sd*7919,pl); console.log(JSON.stringify({s:sd,pl,nw:Math.round(r.nw),yards:r.yards,port:r.port,free:r.free,builds:r.builds,ups:r.ups,order:r.order,grid:draw(r.S)})); process.exit(0); }
 for (let s=1; s<=seeds; s++) for (const pl of ['ferrous','glacial']){ let b=null, all=[]; for(const ms of (ov.small||(ov.look?[99]:[6,8,10,12,14,16,18,99]))){ const r=run(s*7919,pl,ms); r.ms=ms; all.push(r.nw); if(!b||r.nw>b.nw) b=r; } b.spread=Math.round(100*(1-Math.min(...all)/b.nw)); res.push({s,pl,...b}); }
 const avg=a=>Math.round(a.reduce((x,y)=>x+y,0)/a.length);
-console.log(`N=${N} shapes=${ov.shapes!==false} upCost=${UP_COST} | avgNW=${avg(res.map(r=>r.nw))} free cells at end=${(res.reduce((a,r)=>a+r.free,0)/res.length).toFixed(1)} builds=${avg(res.map(r=>r.builds))} upgrades=${avg(res.map(r=>r.ups))} grows=${avg(res.map(r=>r.S.ms.reduce((a,m)=>a+(m.g||0),0)))} buys in last 3 min=${avg(res.map(r=>r.last3))} bestSmall=${res.map(r=>r.ms).join(',')} yards=${res.map(r=>r.yards).join(' ')}`);
+console.log(`N=${N} shapes=${ov.shapes!==false} upCost=${UP_COST} | avgNW=${avg(res.map(r=>r.nw))} free cells at end=${(res.reduce((a,r)=>a+r.free,0)/res.length).toFixed(1)} builds=${avg(res.map(r=>r.builds))} upgrades=${avg(res.map(r=>r.ups))} grows=${avg(res.map(r=>r.S.ms.reduce((a,m)=>a+(m.g||0),0)))} buys in last 3 min=${avg(res.map(r=>r.last3))} bestSmall=${res.map(r=>r.ms).join(',')} bp=${res.map(r=>r.bpUse).join(' ')} yards=${res.map(r=>r.yards).join(' ')}`);
 const orders=new Set(res.filter(r=>r.pl==='ferrous').map(r=>r.order)); console.log(`distinct Ferrous openings (first 14 buys) across ${seeds} grids: ${orders.size}`);
 if (ov.verbose) for (const r of res){ console.log(r.s, r.pl, Math.round(r.nw), 'bestSmall', r.ms, 'worst policy -'+r.spread+'%', 'yards', r.yards, 'ports', r.port, 'free', r.free, '\n  ', r.order, '\n  late:', r.late); if(ov.verbose>1) console.log(draw(r.S)); }
