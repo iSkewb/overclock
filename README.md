@@ -24,7 +24,7 @@ To test alone with several tabs and no internet database, add `?local` to the ad
   - It asks for **one specific good**, announced 60 s before it opens ("NEXT: Hull plates in 45s"), so you can stockpile or pivot. The good comes from a list that changes over the match: early ore, ice, plates or fuel; mid-game plates, fuel or rockets; late rockets or starships.
   - Anyone can **Give** toward it. Goods are handed over immediately.
   - If it's filled, the reward (1.6× the goods' base value) is split by each player's share of the value delivered.
-  - If it fails, **everyone** produces 20% less for 60 s, and contributors get back half of what they gave.
+  - If it fails, anyone who delivered less than a **fair share** (target ÷ players) pays a cash fine of 50% of their shortfall, split among the players who did deliver a fair share; contributors also get back half of what they gave. (A penalty on everyone changed nothing in a race for relative net worth.) A failed exclusive contract (Contract Rights) still costs its holder 20% output for 60 s.
   - A fully built Spaceport sells for up to 2×, which is more than contracts pay. So the leaders are tempted to let others fill them, and that's the free-rider tension.
 - **Auctions:** from 1:30, the host's browser runs an auction every 2 minutes, 60 s apart from contracts. A panel appears at the bottom of the screen while factories keep running.
   - **Live (2 of 3):** 20 s on the clock. Raises must be at least 10%, and any bid leaves at least 3 s on the clock (anti-snipe). Your bid is held, and refunded automatically if someone outbids you.

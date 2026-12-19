@@ -193,7 +193,8 @@ const CT_WARN = 60;          // the next contract's good is announced this long 
 const CT_SIZE = 45;          // a contract asks for ~60 s of the whole lobby's income, in goods value (balance v4)
 const CT_REWARD = 1.6;       // reward pool = 1.6 × (was 1.4 when any good counted; specific goods are harder) × base value of the goods, split by share
 const CT_REFUND = 0.5;       // failed contract: contributors get half their goods back
-const CT_PENALTY = 0.8, CT_PEN_SECS = 60; // failed contract: everyone's output ×0.8 for 60 s
+const CT_PENALTY = 0.8, CT_PEN_SECS = 60; // failed EXCLUSIVE contract (Contract Rights): the holder's output ×0.8 for 60 s
+const CT_FINE = 0.5; // failed open contract: anyone below a fair share (target ÷ players) pays 50% of their shortfall in cash, split among those who gave a fair share
 const RARE_MAX_COUNT = 3, RARE_MAX_LV = 3, SHIP_RARE = 2, SOLO_RARE_PRICE = 25;
 const RES = ['ore','ice','crystal','plate','fuel','rocket','starship','satellite'];
 const PROCESSED = ['plate','fuel','rocket']; // starships don't get the Spaceport bonus
@@ -504,7 +505,7 @@ function renderExchange(){
 
 function processInbox(){
   const ib=room&&room.inbox&&room.inbox[ME]; if(!ib||!S) return;
-  for(const [k,v] of Object.entries(ib)){ if(seenInbox.has(k)) continue; seenInbox.add(k); if(v.lot) applyLot(v); else if(v.sab) handleSabotage(v); else if(v.sabNote) sabNote(v.sabNote); else if(v.sabHit) stat('sab',1); else { credit(v.r,v.q); if(v.tv) stat('trade',v.tv); } NET.set(rp(`inbox/${ME}/${k}`),null); }
+  for(const [k,v] of Object.entries(ib)){ if(seenInbox.has(k)) continue; seenInbox.add(k); if(v.lot) applyLot(v); else if(v.sab) handleSabotage(v); else if(v.sabNote) sabNote(v.sabNote); else if(v.sabHit) stat('sab',1); else if(v.fine){ const f=Math.min(S.cash,v.fine); S.cash-=f; sabMsg(`${v.client} contract failed: you gave less than a fair share and paid a $${fmt(f)} fine.`); } else { credit(v.r,v.q); if(v.tv) stat('trade',v.tv); } NET.set(rp(`inbox/${ME}/${k}`),null); }
 }
 
 
@@ -572,8 +573,16 @@ async function failContract(id){
   if(!res.committed) return;
   for(const [pid,g] of Object.entries(res.value.contrib||{})) for(const [r,q] of Object.entries(g)){ const back=Math.floor(q*CT_REFUND); if(back>0) NET.push(rp('inbox/'+pid),{r,q:back}); }
   const who=res.value.exclusive||null;
-  NET.update(`${DB_ROOT}rooms/${ROOM}`,{penaltyUntil:now()+CT_PEN_SECS*1000,penaltyWho:who});
-  feed(who?`[x] ${room.players[who].name} failed their exclusive contract: their output −${Math.round((1-CT_PENALTY)*100)}% for ${CT_PEN_SECS}s`:`[x] Contract failed: everyone's output −${Math.round((1-CT_PENALTY)*100)}% for ${CT_PEN_SECS}s`);
+  if(who){ NET.update(`${DB_ROOT}rooms/${ROOM}`,{penaltyUntil:now()+CT_PEN_SECS*1000,penaltyWho:who});
+    return feed(`[x] ${room.players[who].name} failed their exclusive contract: their output −${Math.round((1-CT_PENALTY)*100)}% for ${CT_PEN_SECS}s`); }
+  // A penalty on everyone changes nothing in a race for relative net worth, so free-riders pay the ones who helped.
+  const ids=Object.keys(room.players||{}), fair=res.value.needV/Math.max(1,ids.length), gave=id=>goodsValue((res.value.contrib||{})[id]);
+  const fines=ids.map(id=>[id,Math.round(Math.max(0,fair-gave(id))*CT_FINE)]).filter(([,f])=>f>0), helpers=ids.filter(id=>gave(id)>=fair);
+  const pot=fines.reduce((a,[,f])=>a+f,0);
+  if(!helpers.length||!pot) return feed(`[x] ${res.value.client} contract failed. Nobody gave a fair share, so nobody is paid`);
+  fines.forEach(([id,f])=>NET.push(rp('inbox/'+id),{fine:f,client:res.value.client}));
+  helpers.forEach(id=>NET.push(rp('inbox/'+id),{r:'cash',q:Math.floor(pot/helpers.length)}));
+  feed(`[x] ${res.value.client} contract failed: ${fines.length} free-rider${fines.length>1?'s pay':' pays'} $${fmt(pot)} to ${helpers.map(id=>room.players[id].name).join(', ')}`);
 }
 function renderContract(){
   const c=room.contract, el=$('ct');
@@ -590,7 +599,7 @@ function renderContract(){
       ${c.status==='open'?`<button data-act="give" data-r="${r}" ${can?'':'disabled'}>Give</button>`:''}</div>`; }).join('');
   const share=tot?`Your share: ${Math.round(mine/tot*100)}% (≈ $${fmt(c.reward*mine/tot)})`:'Nobody has contributed yet.';
   const exl=c.exclusive?`<div class="help">${px('rights')} Exclusive to <b class="${c.exclusive===ME?'me':''}">${esc(room.players[c.exclusive]?room.players[c.exclusive].name:'?')}</b>: only they can deliver; only they take the penalty if it fails.</div>`:'';
-  el.innerHTML=`${head}${exl}${rows}${c.status!=='open'?nextLine:''}<div class="help">${c.status==='open'?share+` · If it fails, everyone produces ${Math.round((1-CT_PENALTY)*100)}% less for ${CT_PEN_SECS}s and contributors get half their goods back.`:'Next contract soon.'}</div>`;
+  el.innerHTML=`${head}${exl}${rows}${c.status!=='open'?nextLine:''}<div class="help">${c.status==='open'?share+` · Fair share: $${fmt((c.needV||0)/Math.max(1,Object.keys(room.players||{}).length))}. If it fails, anyone below a fair share pays ${CT_FINE*100}% of the gap to those who gave theirs, and contributors get half their goods back.`:'Next contract soon.'}</div>`;
 }
 
 
