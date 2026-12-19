@@ -38,6 +38,7 @@ To test alone with several tabs and no internet database, add `?local` to the ad
   - **Defenses:** a **Firewall** (1.5% of your own net worth) blocks the next attack. A **Decoy** ($60, Build panel) looks like a real machine to blockades and radar.
   - After being hit, a player is immune for 30 s. With 3+ players you can't hit the same person twice in a row.
   - Attacks are announced in the feed but anonymous. The victim can pay 1% of their net worth to **Reveal** the attacker to everyone.
+- **Machine shapes:** big machines cover several cells: Foundry and Electrolyzer 1×2, Rocket Yard an L of 3, Spaceport a T of 4, Starship Yard 2×2 (everything else is 1×1). Rotate with **R** or the Rotate button. On a phone, the first tap shows the outline and a tap on the outline builds it. A machine counts each different neighbour touching any of its edges once, and gets a vein or vent bonus if any of its cells covers one. A blockade on any cell knocks out the whole machine, so a big yard is a big target.
 - **Every world is different:** each player gets a random **trait** (Asteroid Belt, Solar Belt, Low Gravity, Shipwright Guild, Machine Minds, Cheap Land or Trade Hub; shown in the header). Each grid also has random **deposits**: 3 rich veins (+60% for extractors), 2 thermal vents (+40% for processors) and 2 craters where nothing can be built. The best layout changes every match. Grids follow fairness rules: no crater in the centre 4 cells, no vein or vent in a corner, every vein and vent has at least 3 buildable neighbours, and at least one vein touches a vent.
 - **Odd player counts:** planets still alternate, so one side has an extra player. The smaller side gets a **scarce world** bonus: its rare mines produce ×(bigger side ÷ smaller side), e.g. ×1.5 with 3 Ferrous and 2 Glacial. In bot sims this took a 5-player match from Ferrous at 59% of Glacial's net worth to 104%. With 3 players the lone player still does better (77%), so 4–6 players remains the target.
 - **Grand Launch:** the last 90 s of every match. Rockets and starships sell for ×1.5, and factories count at their full price in net worth (50% before that), so buying late never lowers your score. A countdown starts 30 s before, and the header flashes while it's live.
@@ -95,3 +96,17 @@ The 3 s anti-snipe window is tight over the internet; raise `AU_SNIPE` to 4–5 
 
 ## Sabotage tuning (Phase 5)
 `SAB_OPEN`, `SAB_IMMUNE`, `BLOCK_DUR`, `LINE_DUR`, `HEIST`, `EMBARGO`, `FIREWALL_F`, `REVEAL_F`, and each attack's price factor `f` in `SABS`.
+
+
+## Machine shapes (v6)
+Added so the 6×6 grid becomes a packing puzzle: with shapes, the old end-game factory no longer fits, so you choose what to leave out. `SHAPES` near the top of the script holds the footprints.
+Sim (`node sim/footprint.js '{"rareP":15}'`, plus a lookahead bot for the numbers below; economy only, 6 grids × 2 planets):
+
+| Variant | Avg net worth | Machines built | Rocket/Starship Yards |
+| --- | --- | --- | --- |
+| 1×1 machines, upgrades ×3 (old) | 1.40M | 34 | ~3 / 3 |
+| Shapes, upgrades ×3 | 1.17M | 24 | ~2 / 1 |
+| Shapes, upgrades ×2.7 (live) | 1.70M | 27 | ~2 / 1 |
+
+Upgrade cost growth went from ×3 to ×2.7 per level, because once space runs out, upgrades are where the money goes; "build another one or upgrade the one I have" is now a real choice. ×2.5 inflated net worth almost 2×.
+Limits: the sim bot plans only a few moves ahead and trades rare at a fixed price, so treat the numbers as relative.

@@ -36,7 +36,9 @@ main{display:flex;gap:16px;padding:14px;justify-content:center;flex-wrap:wrap;al
 .cell.dep-vein{background:#2a2200}.cell.dep-vent{background:#2a1000}.cell.dep-crater{background:repeating-linear-gradient(45deg,#111 0 6px,#1c1c1c 6px 12px);cursor:not-allowed}
 .dtag{position:absolute;bottom:2px;left:3px;font:7px var(--pixel);color:var(--yellow)}.dep-vent .dtag{color:#ff8a00}.dep-crater .dtag{color:#777}
 #traitBadge{color:var(--cyan);font-size:10px;cursor:help}
-.cell.nb{border-color:var(--cyan)}.cell.sel{border-color:var(--yellow)}.cell.off{opacity:.4}
+.cell.mach{background:#123a0b;border-color:#2f7a1f}
+.cell.nb{border-color:var(--cyan)}.cell.sel{border-color:var(--yellow)}.cell.off{opacity:.4}.cell.ghost{outline:3px dashed var(--cyan);outline-offset:-6px;background:#062a2a}.cell.gbad{outline:3px dashed var(--red);outline-offset:-6px}
+.shp{font-style:normal;color:var(--cyan);font-size:7px}
 .cell.bad .st{color:var(--red)}.cell.can:hover{background:#0b2a06}
 .col1{width:440px}.col2{width:350px}
 .box{background:var(--panel);border:2px solid var(--line);padding:10px;margin-bottom:12px;box-shadow:4px 4px 0 var(--dim)}
@@ -177,7 +179,7 @@ const FORCE_LOCAL = new URLSearchParams(location.search).has('local'); // add ?l
 // ============ GAME DATA (balance v2 + Phase 2 additions) ============
 const N = 6, SOLO_LEN = 600, START_CASH = 50;
 // Balance v3 (multiplayer bot sims, Dec 2026): see README for the reasoning.
-const COST_GROWTH = 1.5, UP_COST = 3, LV_MULT = 1.8, MAXLV = 7;
+const COST_GROWTH = 1.5, UP_COST = 2.7, LV_MULT = 1.8, MAXLV = 7; // upgrades x2.7 cost (was x3): with shaped machines space runs out, so upgrades carry the late game (sim/footprint.js)
 // Auctions (Phase 4)
 const AU_FIRST = 90, AU_EVERY = 120;      // seconds; offset 60 s from contracts
 const AU_LIVE = 20, AU_SEALED = 15;       // auction length; live auctions extend on late bids
@@ -303,7 +305,7 @@ function newState(planet, startAt, length, solo, trait, seed, rareX){
   const s={rareX:rareX||1,trait:trait||'belt', deposits:makeDeposits(seed||1),cash:START_CASH, stock:{}, rate:{}, auto:{}, cashRate:0, grid:Array(N*N).fill(null), t:0,
     mode:null, sel:-1, hover:-1, over:false, planet, startAt, length, solo, last:performance.now()};
   RES.forEach(r=>{ s.stock[r]=0; s.rate[r]=0; s.auto[r]=(r==='starship'); });
-  s.tokens={}; s.globalMult=1; s.saleBonus=1; s.firewall=0; s.sealed=null; s.attacks=[]; s.aim=null; s.lastTarget=null; s.embargoUntil=0; s.immuneUntil=0;
+  s.occ=Array(N*N).fill(-1); s.tokens={}; s.globalMult=1; s.saleBonus=1; s.firewall=0; s.sealed=null; s.attacks=[]; s.aim=null; s.lastTarget=null; s.embargoUntil=0; s.immuneUntil=0;
   return s;
 }
 const foreignRare=()=>S.planet==='ferrous'?'helium':'crystal';
@@ -312,10 +314,41 @@ const procInp=t=>t==='ship'?{rocket:1,[foreignRare()]:SHIP_RARE}:D[t].inp;
 const maxLv=m=>isRareMine(m.type)?RARE_MAX_LV:MAXLV;
 const shopOrder=()=>['mine','quarry','gen','smelter','fab','cooler','asm','market',PLANETS[S.planet].native,'ship','decoy'];
 
+// ============ FOOTPRINTS ============
+// Big machines take several cells. Offsets are [row,col]; R rotates. A machine is stored at its anchor cell
+// (its lowest cell index) with m.cells listing every cell it covers; S.occ maps each cell to its machine's anchor.
+const SHAPES = {
+  smelter:[[0,0],[0,1]], fab:[[0,0],[0,1]],
+  asm:[[0,0],[1,0],[1,1]],
+  market:[[0,0],[0,1],[0,2],[1,1]],
+  ship:[[0,0],[0,1],[1,0],[1,1]],
+};
+const SHAPE_NAME = {smelter:'1×2', fab:'1×2', asm:'L', market:'T', ship:'2×2'};
+function shapeRots(t){ const base=SHAPES[t]||[[0,0]], out=[], seen=new Set(); let sh=base;
+  for(let k=0;k<4;k++){ const mr=Math.min(...sh.map(p=>p[0])), mc=Math.min(...sh.map(p=>p[1]));
+    const n=sh.map(([r,c])=>[r-mr,c-mc]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]), key=JSON.stringify(n);
+    if(!seen.has(key)){ seen.add(key); out.push(n); } sh=sh.map(([r,c])=>[c,-r]); }
+  return out; }
+const ROTS={}; const rotsOf=t=>ROTS[t]||(ROTS[t]=shapeRots(t));
+const sizeOf=t=>(SHAPES[t]||[[0,0]]).length;
+// Cells the shape would cover so that it includes cell `at` (null if it can't fit there). `ignore` = an anchor whose cells count as free (moving).
+function fitAt(t,rot,at,ignore){ if(at<0) return null; const sh=rotsOf(t)[rot%rotsOf(t).length], ar=at/N|0, ac=at%N;
+  for(const [pr,pc] of sh){ const cells=[]; let ok=true;
+    for(const [dr,dc] of sh){ const r=ar-pr+dr, c=ac-pc+dc; if(r<0||c<0||r>=N||c>=N){ ok=false; break; } const j=r*N+c;
+      if(S.deposits[j]==='crater'||(S.occ[j]>=0&&S.occ[j]!==ignore)){ ok=false; break; } cells.push(j); }
+    if(ok) return cells.sort((a,b)=>a-b); }
+  return null; }
+const cellsOf=i=>(S.grid[i]&&S.grid[i].cells)||[i];
+function reindex(){ S.occ=Array(N*N).fill(-1);
+  for(let i=0;i<S.grid.length;i++){ const m=S.grid[i]; if(!m) continue; if(!m.cells) m.cells=[i]; m.cells.forEach(c=>S.occ[c]=i); } }
+// the machines (by anchor) touching any edge of machine i, each counted once
+function nbM(i){ const own=cellsOf(i), set=new Set(); for(const c of own) for(const j of nb(c)){ const k=S.occ[j]; if(k>=0&&k!==i) set.add(k); } return [...set]; }
+const onDep=(i,d)=>cellsOf(i).some(c=>S.deposits[c]===d);
+
 // ============ ENGINE ============
 const nb=i=>{ const r=i/N|0,c=i%N,o=[]; if(r>0)o.push(i-N); if(r<N-1)o.push(i+N); if(c>0)o.push(i-1); if(c<N-1)o.push(i+1); return o; };
 const on=j=>S.grid[j]&&S.grid[j].off<=S.t;
-const adj=(i,ts)=>nb(i).filter(j=>on(j)&&ts.includes(S.grid[j].type)).length;
+const adj=(i,ts)=>nbM(i).filter(j=>on(j)&&ts.includes(S.grid[j].type)).length;
 const lvlM=m=>Math.pow(LV_MULT,m.lvl-1);
 const count=t=>S.grid.filter(m=>m&&m.type===t).length;
 const buildCost=t=>Math.round(D[t].c*Math.pow(COST_GROWTH,count(t))*(S.trait==='land'?0.88:1));
@@ -327,12 +360,12 @@ function info(i){
   if(m.blk&&m.blk>S.t) return {s:0, st:'BLOCKED '+Math.ceil(m.blk-S.t)+'s', bad:true, blk:true};
   if(m.off>S.t) return {s:0, st:'moving '+Math.ceil(m.off-S.t)+'s'};
   if(d.k==='ext'){ const g=adj(i,['gen']), gb=S.trait==='solar'?0.38:0.3; const pm=PLANETS[S.planet].mult[m.type]||1;
-    const tr=(S.trait==='belt'&&(m.type==='mine'||m.type==='quarry'))?1.3:(m.type==='cmine'||m.type==='siphon')?S.rareX:1, dep=S.deposits[i]==='vein'?1.6:1;
+    const tr=(S.trait==='belt'&&(m.type==='mine'||m.type==='quarry'))?1.3:(m.type==='cmine'||m.type==='siphon')?S.rareX:1, dep=onDep(i,'vein')?1.6:1;
     return {s:lvlM(m)*(1+gb*g)*pm*tr*dep*boostX(i), st:g?`+${Math.round(g*gb*100)}% ${px('gen')}`:''}; }
   if(d.k==='proc'){
     const n=d.both?Math.min(adj(i,['smelter']),adj(i,['fab'])):adj(i,d.sup);
     if(!n) return {s:0, st:'no supplier', bad:true};
-    const cb=S.trait==='minds'?0.6:0.4, tr=(S.trait==='lowg'&&m.type==='asm')?1.4:(S.trait==='wright'&&m.type==='ship')?1.3:1, dep=S.deposits[i]==='vent'?1.4:1;
+    const cb=S.trait==='minds'?0.6:0.4, tr=(S.trait==='lowg'&&m.type==='asm')?1.4:(S.trait==='wright'&&m.type==='ship')?1.3:1, dep=onDep(i,'vent')?1.4:1;
     return {s:lvlM(m)*(1+0.5*(n-1))*(1+cb*adj(i,['cooler']))*tr*dep*boostX(i), st:m.starved?'starved':'', bad:m.starved};
   }
   if(d.k==='sell'){ const p=adj(i,PROCS); return {s:1+0.25*p, st:`×${(1+0.25*p).toFixed(2)} price`}; }
@@ -368,18 +401,27 @@ const inLaunch=()=>S&&S.t>=S.length-LAUNCH_SECS;
 const netWorth=()=>S.cash+RES.reduce((a,r)=>a+S.stock[r]*PRICE[r],0)+(inLaunch()?1:0.5)*S.grid.reduce((a,m)=>a+(m?m.spent:0),0)+escrowValue();
 
 // ============ PLAYER ACTIONS ============
-function clickCell(i){
+function clickCell(i,touch){
   if(S.over||S.t<=0&&!S.solo&&now()<S.startAt) return;
-  const m=S.grid[i];
-  if(!m&&S.deposits[i]==='crater'&&S.mode) return;
-  if(S.mode&&S.mode.build&&!m){ const t=S.mode.build;
-    if(D[t].unique){ if((S.tokens[t]||0)>0){ S.tokens[t]--; S.grid[i]={type:t,lvl:1,off:0,spent:0}; S.mode=null; } return; }
-    const c=buildCost(t); if(isRareMine(t)&&count(t)>=RARE_MAX_COUNT) return; if(S.cash>=c){ S.cash-=c; S.grid[i]={type:t,lvl:1,off:0,spent:c}; if(t==='decoy') S.grid[i].fake=['asm','smelter','fab','ship','market','cooler'][Math.random()*6|0]; } return; }
-  if(S.mode&&S.mode.move!==undefined&&!m){ const src=S.mode.move; S.grid[i]=S.grid[src]; S.grid[src]=null; S.grid[i].off=S.t+5; S.sel=i; S.mode=null; return; }
-  S.mode=null; S.sel=m?i:-1;
+  const k=S.occ[i], mode=S.mode;
+  if(mode&&(mode.build||mode.move!==undefined)&&!(k>=0&&k!==mode.move)){ // tapping another machine stops placing and selects it
+    const t=mode.build||S.grid[mode.move].type, cells=fitAt(t,mode.rot||0,i,mode.move);
+    // phones have no hover: the first tap shows where a big machine would go, a tap on that outline places it
+    if(touch&&sizeOf(t)>1&&!(mode.at>=0&&(fitAt(t,mode.rot||0,mode.at,mode.move)||[]).includes(i))){ mode.at=i; return; }
+    if(!cells) return;
+    if(mode.at>=0&&touch) { const g=fitAt(t,mode.rot||0,mode.at,mode.move); if(g) return placeCells(t,g); }
+    return placeCells(t,cells);
+  }
+  S.mode=null; S.sel=k>=0?k:-1;
 }
+function placeCells(t,cells){ const mode=S.mode, a=cells[0], rot=mode.rot||0;
+  if(mode.move!==undefined){ const src=mode.move, m=S.grid[src]; S.grid[src]=null; m.cells=cells; m.rot=rot; m.off=S.t+5; S.grid[a]=m; reindex(); S.sel=a; S.mode=null; return; }
+  if(D[t].unique){ if((S.tokens[t]||0)>0){ S.tokens[t]--; S.grid[a]={type:t,lvl:1,off:0,spent:0,cells,rot}; reindex(); S.mode=null; } return; }
+  const c=buildCost(t); if(isRareMine(t)&&count(t)>=RARE_MAX_COUNT) return;
+  if(S.cash>=c){ S.cash-=c; S.grid[a]={type:t,lvl:1,off:0,spent:c,cells,rot}; if(t==='decoy') S.grid[a].fake=['asm','smelter','fab','ship','market','cooler'][Math.random()*6|0]; reindex(); mode.at=-1; } }
+function rotate(){ if(S.mode&&(S.mode.build||S.mode.move!==undefined)) S.mode.rot=((S.mode.rot||0)+1)%4; }
 function upgrade(){ const m=S.grid[S.sel]; if(!m||m.lvl>=maxLv(m)) return; const c=upCost(m); if(S.cash>=c){ S.cash-=c; m.spent+=c; m.lvl++; } }
-function sellMachine(){ const m=S.grid[S.sel]; if(!m) return; S.cash+=Math.round(m.spent*0.5); S.grid[S.sel]=null; S.sel=-1; }
+function sellMachine(){ const m=S.grid[S.sel]; if(!m) return; S.cash+=Math.round(m.spent*0.5); S.grid[S.sel]=null; reindex(); S.sel=-1; }
 function sellRes(r,f){ const q=S.stock[r]*f; S.cash+=q*sellPrice(r); S.stock[r]-=q; }
 const have=r=>r==='cash'?S.cash:S.stock[r];
 const credit=(r,q)=>{ if(r==='cash') S.cash+=q; else S.stock[r]+=q; };
@@ -674,9 +716,11 @@ function handleSabotage(v){ // runs in the TARGET's browser
   if(v.sab!=='radar') NET.push(rp('inbox/'+v.from),{sabHit:1});
   if(v.sab==='b1'||v.sab==='b4'||v.sab==='bl'||v.sab==='radar'){
     const dur=v.sab==='bl'?LINE_DUR:BLOCK_DUR, intel={}; let hits=0;
-    for(const c of v.cells||[]){ const m=S.grid[c];
+    const struck=new Set(); // a hit on any cell of a big machine knocks out the whole machine
+    for(const c of v.cells||[]){ const k=S.occ[c], m=k>=0?S.grid[k]:null;
       if(!m){ intel[c]={t:'miss',at:now()}; continue; }
-      hits++; intel[c]={t:m.type==='decoy'?m.fake:m.type,at:now()};
+      intel[c]={t:m.type==='decoy'?m.fake:m.type,at:now()};
+      if(struck.has(k)) continue; struck.add(k); hits++;
       if(v.sab!=='radar'&&m.type!=='decoy'){ m.blk=S.t+dur; m.off=Math.max(m.off,S.t+dur); } }
     NET.update(rp(`intel/${v.from}/${ME}`),intel);
     rec.txt=v.sab==='radar'?'radar scan of your factory':`${SABS[v.sab].n}: ${hits} hit${hits===1?'':'s'}`;
@@ -757,7 +801,7 @@ function loadSave(k){ try{ return JSON.parse(localStorage.getItem(k)); }catch(e)
 function saveGame(){ if(!S) return; try{
   if(S.over){ localStorage.removeItem(saveKey()); return; }
   const {mode,sel,hover,aim,last,...keep}=S; localStorage.setItem(saveKey(),JSON.stringify({uid:ME,name:S.solo?'':myName(),startAt:S.startAt,length:S.length,s:keep})); }catch(e){} }
-function restoreInto(k){ const sv=loadSave(k); if(!sv||sv.uid!==ME||sv.startAt!==S.startAt) return false; Object.assign(S,sv.s,{mode:null,sel:-1,hover:-1,aim:null}); return true; }
+function restoreInto(k){ const sv=loadSave(k); if(!sv||sv.uid!==ME||sv.startAt!==S.startAt) return false; Object.assign(S,sv.s,{mode:null,sel:-1,hover:-1,aim:null}); reindex(); return true; }
 function listResumable(){ const out=[]; try{ for(let i=0;i<localStorage.length;i++){ const k=localStorage.key(i); if(!k||!k.startsWith('oc_save_')) continue;
   const sv=loadSave(k); if(sv&&Date.now()<sv.startAt+sv.length*1000+60000) out.push({code:k==='oc_save_solo'?'solo':k.slice(8).split('_')[0],uid:sv.uid,sv}); else localStorage.removeItem(k); } }catch(e){} return out; }
 addEventListener('beforeunload',saveGame);
@@ -850,10 +894,11 @@ document.addEventListener('pointerdown',e=>{
   else if(a==='resume'){ const name=getName(); if(name) enterRoom(el.dataset.code,name,el.dataset.uid); }
   else if(a==='home') location.reload();
   if(!S) return;
-  if(a==='cell') clickCell(+el.dataset.i);
-  else if(a==='build') S.mode=(S.mode&&S.mode.build===el.dataset.t)?null:{build:el.dataset.t};
+  if(a==='cell') clickCell(+el.dataset.i,e.pointerType==='touch'||e.pointerType==='pen');
+  else if(a==='build') S.mode=(S.mode&&S.mode.build===el.dataset.t)?null:{build:el.dataset.t,rot:(S.mode&&S.mode.rot)||0,at:-1};
+  else if(a==='rot') rotate();
   else if(a==='up') upgrade();
-  else if(a==='move'&&S.sel>=0) S.mode={move:S.sel};
+  else if(a==='move'&&S.sel>=0) S.mode={move:S.sel,rot:S.grid[S.sel].rot||0,at:-1};
   else if(a==='sellm') sellMachine();
   else if(a==='sellr') sellRes(el.dataset.r,+el.dataset.f);
   else if(a==='auto') S.auto[el.dataset.r]=!S.auto[el.dataset.r];
@@ -879,9 +924,10 @@ document.addEventListener('keydown',e=>{
   if(!S||['INPUT','SELECT'].includes(e.target.tagName)) return;
   const k=e.key;
   if(k==='Escape'){ S.mode=null; S.sel=-1; S.aim=null; }
-  else if(k>='0'&&k<='9'){ const t=shopOrder()[k==='0'?9:+k-1]; S.mode=(S.mode&&S.mode.build===t)?null:{build:t}; }
+  else if(k>='0'&&k<='9'){ const t=shopOrder()[k==='0'?9:+k-1]; S.mode=(S.mode&&S.mode.build===t)?null:{build:t,rot:(S.mode&&S.mode.rot)||0,at:-1}; }
+  else if(k==='r'||k==='R') rotate();
   else if(k==='u'||k==='U') upgrade();
-  else if((k==='m'||k==='M')&&S.sel>=0) S.mode={move:S.sel};
+  else if((k==='m'||k==='M')&&S.sel>=0) S.mode={move:S.sel,rot:S.grid[S.sel].rot||0,at:-1};
   render();
 });
 
@@ -892,16 +938,26 @@ for(let i=0;i<N*N;i++){ const c=document.createElement('div'); c.className='cell
 
 function render(){
   if(!S) return;
-  const focus=S.sel>=0?S.sel:S.hover, nbs=(focus>=0&&S.grid[focus])?nb(focus):[];
+  const focus=S.sel>=0?S.sel:(S.hover>=0?S.occ[S.hover]:-1), nbs=(focus>=0&&S.grid[focus])?nbM(focus):[];
   const placing=S.mode&&(S.mode.build||S.mode.move!==undefined);
+  let ghost=null, gbad=false;
+  if(placing){ const t=S.mode.build||S.grid[S.mode.move].type, at=S.mode.at>=0?S.mode.at:S.hover;
+    if(at>=0){ ghost=fitAt(t,S.mode.rot||0,at,S.mode.move); if(!ghost){ ghost=[at]; gbad=true; } } }
   for(let i=0;i<N*N;i++){
-    const m=S.grid[i], c=cells[i]; let cls='cell'; if(i===S.sel) cls+=' sel'; if(nbs.includes(i)) cls+=' nb';
+    const k=S.occ[i], m=k>=0?S.grid[k]:null, c=cells[i]; let cls='cell';
+    if(k>=0&&k===S.sel) cls+=' sel'; if(k>=0&&nbs.includes(k)) cls+=' nb';
+    if(ghost&&ghost.includes(i)) cls+=gbad?' gbad':' ghost';
     const dep=S.deposits[i]; if(dep) cls+=' dep-'+dep;
     const depTag=dep?`<span class="dtag">${dep==='vein'?'VEIN':dep==='vent'?'VENT':''}</span>`:'';
-    if(!m){ if(placing&&dep!=='crater') cls+=' can'; c.className=cls; c.innerHTML=dep==='crater'?'<span class="dtag" style="position:static">CRATER</span>':depTag; c.title=dep?DEPOSITS[dep].n+': '+DEPOSITS[dep].d:''; continue; }
-    const f=info(i); if(f.blk) cls+=' blk'; else if(m.off>S.t) cls+=' off'; if(f.bad) cls+=' bad'; c.className=cls;
-    const sp=['ext','proc'].includes(D[m.type].k)?`${Math.round(f.s*100)}%`:'';
+    if(!m){ if(placing&&dep!=='crater') cls+=' can'; c.className=cls; c.style.cssText=''; c.innerHTML=dep==='crater'?'<span class="dtag" style="position:static">CRATER</span>':depTag; c.title=dep?DEPOSITS[dep].n+': '+DEPOSITS[dep].d:''; continue; }
+    const f=info(k); cls+=' mach'; if(f.blk) cls+=' blk'; else if(m.off>S.t) cls+=' off'; if(f.bad) cls+=' bad'; c.className=cls;
+    // join the cells of one machine: hide the inner borders and fill the gap between them
+    const r=i/N|0, col=i%N, same=j=>S.occ[j]===k, R=col<N-1&&same(i+1), Dn=r<N-1&&same(i+N), L=col>0&&same(i-1), U=r>0&&same(i-N);
+    const fill=f.blk?'#2a0000':'#123a0b', sh=[]; if(R) sh.push(`6px 0 0 0 ${fill}`); if(Dn) sh.push(`0 6px 0 0 ${fill}`);
+    c.style.cssText=(R?`border-right-color:${fill};`:'')+(L?`border-left-color:${fill};`:'')+(Dn?`border-bottom-color:${fill};`:'')+(U?`border-top-color:${fill};`:'')+(sh.length?`box-shadow:${sh.join(',')};`:'');
     c.title=dep?DEPOSITS[dep].n+': '+DEPOSITS[dep].d:'';
+    if(i!==k){ c.innerHTML=depTag; continue; }
+    const sp=['ext','proc'].includes(D[m.type].k)?`${Math.round(f.s*100)}%`:'';
     c.innerHTML=`${depTag}<span class="lv">L${m.lvl}</span><span class="ic">${D[m.type].i}</span><span class="st">${f.st||sp}</span>`;
   }
   const pre=!S.solo&&now()<S.startAt;
@@ -925,14 +981,15 @@ function render(){
   const toks=Object.entries(S.tokens).filter(([,n])=>n>0).map(([t])=>`<button data-act="build" data-t="${t}" class="won ${S.mode&&S.mode.build===t?'on':''}" title="${esc(D[t].d)}">WON ${D[t].i} ${D[t].n} <b>won</b></button>`).join('');
   $('shop').innerHTML=toks+shopOrder().map((t,k)=>{ const c=buildCost(t), full=isRareMine(t)&&count(t)>=RARE_MAX_COUNT;
     if(full) return `<button disabled title="${esc(D[t].d)}"><span>${(k+1)%10}. ${D[t].i} ${D[t].n}</span> <b>max 3</b></button>`;
-    return `<button data-act="build" data-t="${t}" class="${S.mode&&S.mode.build===t?'on':''}" ${S.cash<c?'disabled':''} title="${esc(D[t].d)}"><span>${k<10?(k+1)%10+'.':''} ${D[t].i} ${D[t].n}</span> <b>$${fmt(c)}</b></button>`; }).join('');
+    return `<button data-act="build" data-t="${t}" class="${S.mode&&S.mode.build===t?'on':''}" ${S.cash<c?'disabled':''} title="${esc(D[t].d)}"><span>${k<10?(k+1)%10+'.':''} ${D[t].i} ${D[t].n}</span> <b>${SHAPE_NAME[t]?`<i class="shp">${SHAPE_NAME[t]}</i> `:''}$${fmt(c)}</b></button>`; }).join('');
   const sp=$('selp');
-  if(S.mode&&S.mode.move!==undefined) sp.innerHTML='Click an empty cell to move here (5s offline). Esc to cancel.';
-  else if(S.mode&&S.mode.build) sp.innerHTML=`Placing <b>${D[S.mode.build].n}</b>: ${D[S.mode.build].d}<br><small>Click empty cells to place. Right-click to stop.</small>`;
+  const rotB=t=>sizeOf(t)>1?`<button data-act="rot">Rotate (R)</button> `:'';
+  if(S.mode&&S.mode.move!==undefined) sp.innerHTML=`${rotB(S.grid[S.mode.move].type)}Tap where it should go (5s offline). Big machines: tap once to see the outline, tap the outline to confirm. Esc cancels.`;
+  else if(S.mode&&S.mode.build) sp.innerHTML=`${rotB(S.mode.build)}Placing <b>${D[S.mode.build].n}</b>${SHAPE_NAME[S.mode.build]?` (${SHAPE_NAME[S.mode.build]} shape)`:''}: ${D[S.mode.build].d}<br><small>${sizeOf(S.mode.build)>1?'Tap once to see the outline, tap the outline to build. ':''}Right-click or Esc to stop.</small>`;
   else if(S.sel>=0&&S.grid[S.sel]){
     const m=S.grid[S.sel], d=D[m.type], f=info(S.sel), uc=upCost(m);
     sp.innerHTML=`<b>${d.i} ${d.n}</b> — Level ${m.lvl}${f.st?` · <span class="${f.bad?'neg':''}">${f.st}</span>`:''}
-      <div class="desc">${d.d}${['ext','proc'].includes(d.k)?`<br>Current speed: <b>${Math.round(f.s*100)}%</b> (each level ×1.8)`:''}</div>
+      <div class="desc">${d.d}${['ext','proc'].includes(d.k)?`<br>Current speed: <b>${Math.round(f.s*100)}%</b> (each level ×${LV_MULT})`:''}</div>
       <div class="row"><button data-act="up" ${m.lvl>=maxLv(m)||S.cash<uc?'disabled':''}>${m.lvl>=maxLv(m)?'Max level':`Upgrade $${fmt(uc)} (U)`}</button>
       <button data-act="move">Move (M)</button><button data-act="sellm">Sell +$${Math.round(m.spent*0.5)}</button></div>`;
   } else sp.innerHTML='<span class="help">Click a machine to inspect it. Neighbours it touches are outlined in blue.</span>';
