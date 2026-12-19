@@ -179,6 +179,7 @@ const FORCE_LOCAL = new URLSearchParams(location.search).has('local'); // add ?l
 // ============ GAME DATA (balance v2 + Phase 2 additions) ============
 const N = 6, SOLO_LEN = 600, START_CASH = 50;
 // Balance v3 (multiplayer bot sims, Dec 2026): see README for the reasoning.
+const GROW_FROM = 3, GROW_X = 1.3; // from level 3 up, an upgrade can also EXPAND the machine into an empty neighbouring cell for an extra ×1.3 (sim/footprint.js growOpt)
 const COST_GROWTH = 1.5, UP_COST = 2.7, LV_MULT = 1.8, MAXLV = 7; // upgrades x2.7 cost (was x3): with shaped machines space runs out, so upgrades carry the late game (sim/footprint.js)
 // Auctions (Phase 4)
 const AU_FIRST = 90, AU_EVERY = 120;      // seconds; offset 60 s from contracts
@@ -191,8 +192,9 @@ const AU_OPEN_MULT = 14;      // opening bid = prize factor × average player's 
 const LAUNCH_SECS = 90, LAUNCH_MULT = 1.5;
 // Contracts (Phase 3)
 const CT_FIRST = 150, CT_EVERY = 120, CT_DUR = 90;   // seconds
-const CT_SIZE = 60;          // a contract asks for ~60 s of the whole lobby's income, in goods value (balance v4)
-const CT_REWARD = 1.4;       // reward pool = 1.4 × base value of the goods, split by share
+const CT_WARN = 60;          // the next contract's good is announced this long before it opens, so you can stockpile
+const CT_SIZE = 45;          // a contract asks for ~60 s of the whole lobby's income, in goods value (balance v4)
+const CT_REWARD = 1.6;       // reward pool = 1.6 × (was 1.4 when any good counted; specific goods are harder) × base value of the goods, split by share
 const CT_REFUND = 0.5;       // failed contract: contributors get half their goods back
 const CT_PENALTY = 0.8, CT_PEN_SECS = 60; // failed contract: everyone's output ×0.8 for 60 s
 const RARE_MAX_COUNT = 3, RARE_MAX_LV = 3, SHIP_RARE = 2, SOLO_RARE_PRICE = 25;
@@ -220,13 +222,14 @@ const D = {
 };
 // World traits (one per player, unique while there are enough): each shifts which build is best. Values from bot sims (≈ +7–15% each).
 const TRAITS = {
-  belt:  {n:'Asteroid Belt',    d:'Drills and Harvesters produce 30% more.'},
-  solar: {n:'Solar Belt',       d:'Solar Arrays give +38% to each neighbour (instead of +30%).'},
-  lowg:  {n:'Low Gravity',      d:'Rocket Yards run 40% faster.'},
-  wright:{n:'Shipwright Guild', d:'Starship Yards run 30% faster.'},
-  minds: {n:'Machine Minds',    d:'AI Cores give +60% to each neighbour (instead of +40%).'},
-  land:  {n:'Cheap Land',       d:'Every new machine costs 12% less.'},
-  hub:   {n:'Trade Hub',        d:'Everything you sell earns 10% more.'},
+  // Each trait changes WHAT is worth building or WHERE it fits, not just a flat bonus (sim/footprint.js '{"trait":"hub"}').
+  belt:  {n:'Rare Belt',        d:'You can build up to 6 rare mines (not 3), up to level 4. You are the rare supplier: sell it.'},
+  solar: {n:'Solar Belt',       d:'Solar Arrays also boost neighbouring Foundries and Electrolyzers (+30% each).'},
+  lowg:  {n:'Low Gravity',      d:'Your Rocket Yards are 1×2 instead of an L, so they fit anywhere.'},
+  wright:{n:'Shipwright Guild', d:'Your starships need 1 rare instead of 2, but Starship Yards cost 50% more.'},
+  minds: {n:'Machine Minds',    d:'AI Cores also reach diagonal neighbours (+30% each instead of +40%).'},
+  land:  {n:'Crater Rights',    d:'You can build one-cell machines on craters.'},
+  hub:   {n:'Trade Hub',        d:'Hull plates and rocket fuel sell for 20% more. Selling them can beat building rockets.'},
 };
 // Grid deposits (random per player, per match): rich veins boost extractors, vents boost processors, craters can't be built on.
 const DEPOSITS = {vein:{n:'Rich vein',k:3,d:'Drills, Harvesters and rare mines here produce +60%.'}, vent:{n:'Thermal vent',k:2,d:'Foundries, Electrolyzers and Yards here run +40%.'}, crater:{n:'Crater',k:2,d:'Nothing can be built here.'}};
@@ -310,8 +313,10 @@ function newState(planet, startAt, length, solo, trait, seed, rareX){
 }
 const foreignRare=()=>S.planet==='ferrous'?'helium':'crystal';
 const isRareMine=t=>t==='cmine'||t==='siphon';
-const procInp=t=>t==='ship'?{rocket:1,[foreignRare()]:SHIP_RARE}:D[t].inp;
-const maxLv=m=>isRareMine(m.type)?RARE_MAX_LV:MAXLV;
+const shipRare=()=>S.trait==='wright'?1:SHIP_RARE;
+const rareCap=()=>S.trait==='belt'?6:RARE_MAX_COUNT, rareLv=()=>S.trait==='belt'?4:RARE_MAX_LV;
+const procInp=t=>t==='ship'?{rocket:1,[foreignRare()]:shipRare()}:D[t].inp;
+const maxLv=m=>isRareMine(m.type)?rareLv():MAXLV;
 const shopOrder=()=>['mine','quarry','gen','smelter','fab','cooler','asm','market',PLANETS[S.planet].native,'ship','decoy'];
 
 // ============ FOOTPRINTS ============
@@ -322,23 +327,24 @@ const SHAPES = {
   asm:[[0,0],[1,0],[1,1]],
   market:[[0,0],[0,1]],
   ship:[[0,0],[0,1],[1,0],[1,1]],
+  asm2:[[0,0],[0,1]], // Low Gravity's Rocket Yard
 };
 const SHAPE_NAME = {smelter:'1×2', fab:'1×2', asm:'L', market:'1×2', ship:'2×2'};
-function shapeRots(t){ const base=SHAPES[t]||[[0,0]], out=[], seen=new Set(); let sh=base;
+function shapeRots(t){ const base=Array.isArray(t)?t:(SHAPES[t]||[[0,0]]), out=[], seen=new Set(); let sh=base;
   for(let k=0;k<4;k++){ const mr=Math.min(...sh.map(p=>p[0])), mc=Math.min(...sh.map(p=>p[1]));
     const n=sh.map(([r,c])=>[r-mr,c-mc]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]), key=JSON.stringify(n);
     if(!seen.has(key)){ seen.add(key); out.push(n); } sh=sh.map(([r,c])=>[c,-r]); }
   return out; }
-const ROTS={}; const rotsOf=t=>ROTS[t]||(ROTS[t]=shapeRots(t));
-const sizeOf=t=>(SHAPES[t]||[[0,0]]).length;
+const ROTS={}; const shapeKey=t=>(t==='asm'&&S&&S.trait==='lowg')?'asm2':t; const rotsOf=t=>Array.isArray(t)?shapeRots(t):(ROTS[shapeKey(t)]||(ROTS[shapeKey(t)]=shapeRots(shapeKey(t))));
+const sizeOf=t=>Array.isArray(t)?t.length:(SHAPES[shapeKey(t)]||[[0,0]]).length;
 const DECOY_AS=['ship','asm','smelter','fab','market','cooler'];
 // the shape a build/move uses: a Decoy takes the footprint of the machine it pretends to be
-const shapeT=mode=>{ if(mode.move!==undefined){ const m=S.grid[mode.move]; return m.type==='decoy'?m.fake:m.type; } return mode.build==='decoy'?(mode.fake||'ship'):mode.build; };
+const shapeT=mode=>{ if(mode.move!==undefined){ const m=S.grid[mode.move]; return cellsOf(mode.move).map(c=>[c/N|0,c%N]); } return mode.build==='decoy'?(mode.fake||'ship'):mode.build; };
 // Cells the shape would cover so that it includes cell `at` (null if it can't fit there). `ignore` = an anchor whose cells count as free (moving).
 function fitAt(t,rot,at,ignore){ if(at<0) return null; const sh=rotsOf(t)[rot%rotsOf(t).length], ar=at/N|0, ac=at%N;
   for(const [pr,pc] of sh){ const cells=[]; let ok=true;
     for(const [dr,dc] of sh){ const r=ar-pr+dr, c=ac-pc+dc; if(r<0||c<0||r>=N||c>=N){ ok=false; break; } const j=r*N+c;
-      if(S.deposits[j]==='crater'||(S.occ[j]>=0&&S.occ[j]!==ignore)){ ok=false; break; } cells.push(j); }
+      if((S.deposits[j]==='crater'&&!(S.trait==='land'&&sh.length===1))||(S.occ[j]>=0&&S.occ[j]!==ignore)){ ok=false; break; } cells.push(j); }
     if(ok) return cells.sort((a,b)=>a-b); }
   return null; }
 const cellsOf=i=>(S.grid[i]&&S.grid[i].cells)||[i];
@@ -354,7 +360,7 @@ const on=j=>S.grid[j]&&S.grid[j].off<=S.t;
 const adj=(i,ts)=>nbM(i).filter(j=>on(j)&&ts.includes(S.grid[j].type)).length;
 const lvlM=m=>Math.pow(LV_MULT,m.lvl-1);
 const count=t=>S.grid.filter(m=>m&&m.type===t).length;
-const buildCost=t=>Math.round(D[t].c*Math.pow(COST_GROWTH,count(t))*(S.trait==='land'?0.88:1));
+const buildCost=t=>Math.round(D[t].c*Math.pow(COST_GROWTH,count(t))*(S.trait==='wright'&&t==='ship'?1.5:1));
 const upCost=m=>Math.round((D[m.type].unique?400:D[m.type].c||60)*Math.pow(UP_COST,m.lvl));
 const fmt=x=>x>=1e6?(x/1e6).toFixed(2)+'M':x>=1e4?(x/1e3).toFixed(1)+'k':x>=100?Math.floor(x):x.toFixed(1);
 
@@ -362,21 +368,23 @@ function info(i){
   const m=S.grid[i], d=D[m.type];
   if(m.blk&&m.blk>S.t) return {s:0, st:'BLOCKED '+Math.ceil(m.blk-S.t)+'s', bad:true, blk:true};
   if(m.off>S.t) return {s:0, st:'moving '+Math.ceil(m.off-S.t)+'s'};
-  if(d.k==='ext'){ const g=adj(i,['gen']), gb=S.trait==='solar'?0.38:0.3; const pm=PLANETS[S.planet].mult[m.type]||1;
-    const tr=(S.trait==='belt'&&(m.type==='mine'||m.type==='quarry'))?1.3:(m.type==='cmine'||m.type==='siphon')?S.rareX:1, dep=onDep(i,'vein')?1.6:1;
-    return {s:lvlM(m)*(1+gb*g)*pm*tr*dep*boostX(i), st:g?`+${Math.round(g*gb*100)}% ${px('gen')}`:''}; }
+  if(d.k==='ext'){ const g=adj(i,['gen']), gb=0.3; const pm=PLANETS[S.planet].mult[m.type]||1;
+    const tr=(m.type==='cmine'||m.type==='siphon')?S.rareX:1, dep=onDep(i,'vein')?1.6:1;
+    return {s:lvlM(m)*(1+gb*g)*pm*tr*dep*boostX(i)*Math.pow(GROW_X,m.g||0), st:g?`+${Math.round(g*gb*100)}% ${px('gen')}`:''}; }
   if(d.k==='proc'){
     const n=d.both?Math.min(adj(i,['smelter']),adj(i,['fab'])):adj(i,d.sup);
     if(!n) return {s:0, st:'no supplier', bad:true};
-    const cb=S.trait==='minds'?0.6:0.4, tr=(S.trait==='lowg'&&m.type==='asm')?1.4:(S.trait==='wright'&&m.type==='ship')?1.3:1, dep=onDep(i,'vent')?1.4:1;
-    return {s:lvlM(m)*(1+0.5*(n-1))*(1+cb*adj(i,['cooler']))*tr*dep*boostX(i), st:m.starved?'starved':'', bad:m.starved};
+    const cb=S.trait==='minds'?0.3:0.4, cores=S.trait==='minds'?coresNear(i):adj(i,['cooler']), tr=(S.trait==='solar'&&(m.type==='smelter'||m.type==='fab'))?1+0.3*adj(i,['gen']):1, dep=onDep(i,'vent')?1.4:1;
+    return {s:lvlM(m)*(1+0.5*(n-1))*(1+cb*cores)*tr*dep*boostX(i)*Math.pow(GROW_X,m.g||0), st:m.starved?'starved':'', bad:m.starved};
   }
   if(d.k==='sell'){ const p=adj(i,PROCS); return {s:1+0.25*p, st:`×${(1+0.25*p).toFixed(2)} price`}; }
   return {s:1, st:''};
 }
+// Machine Minds: AI Cores touching machine i by an edge or a corner
+function coresNear(i){ const set=new Set(); for(const c of cellsOf(i)){ const r=c/N|0, cc=c%N; for(let dr=-1;dr<=1;dr++) for(let dc=-1;dc<=1;dc++){ const rr=r+dr, c2=cc+dc; if((dr||dc)&&rr>=0&&c2>=0&&rr<N&&c2<N){ const k=S.occ[rr*N+c2]; if(k>=0&&k!==i&&on(k)&&S.grid[k].type==='cooler') set.add(k); } } } return set.size; }
 function boostX(i){ return (1+0.6*adj(i,['fusion']))*(S.globalMult||1); }
 function spaceportMult(){ let b=1; for(let i=0;i<S.grid.length;i++) if(S.grid[i]&&S.grid[i].type==='market'&&on(i)) b=Math.max(b,info(i).s); return b; }
-const sellPrice=r=>PRICE[r]*(PROCESSED.includes(r)?spaceportMult():1)*(S.saleBonus||1)*(S.trait==='hub'?1.1:1)*(inLaunch()&&(r==='rocket'||r==='starship')?LAUNCH_MULT:1);
+const sellPrice=r=>PRICE[r]*(PROCESSED.includes(r)?spaceportMult():1)*(S.saleBonus||1)*(S.trait==='hub'&&(r==='plate'||r==='fuel')?1.2:1)*(inLaunch()&&(r==='rocket'||r==='starship')?LAUNCH_MULT:1);
 
 function tick(dt){
   S.t+=dt;
@@ -407,6 +415,7 @@ const netWorth=()=>S.cash+RES.reduce((a,r)=>a+S.stock[r]*PRICE[r],0)+(inLaunch()
 function clickCell(i,touch){
   if(S.over||S.t<=0&&!S.solo&&now()<S.startAt) return;
   const k=S.occ[i], mode=S.mode;
+  if(mode&&mode.grow!==undefined){ if(k<0) return growInto(i); S.mode=null; }
   if(mode&&(mode.build||mode.move!==undefined)&&!(k>=0&&k!==mode.move)){ // tapping another machine stops placing and selects it
     const t=mode.build||S.grid[mode.move].type, st=shapeT(mode), cells=fitAt(st,mode.rot||0,i,mode.move);
     // phones have no hover: the first tap shows where a big machine would go, a tap on that outline places it
@@ -420,10 +429,16 @@ function clickCell(i,touch){
 function placeCells(t,cells){ const mode=S.mode, a=cells[0], rot=mode.rot||0;
   if(mode.move!==undefined){ const src=mode.move, m=S.grid[src]; S.grid[src]=null; m.cells=cells; m.rot=rot; m.off=S.t+5; S.grid[a]=m; reindex(); S.sel=a; S.mode=null; return; }
   if(D[t].unique){ if((S.tokens[t]||0)>0){ S.tokens[t]--; S.grid[a]={type:t,lvl:1,off:0,spent:0,cells,rot}; reindex(); S.mode=null; } return; }
-  const c=buildCost(t); if(isRareMine(t)&&count(t)>=RARE_MAX_COUNT) return;
+  const c=buildCost(t); if(isRareMine(t)&&count(t)>=rareCap()) return;
   if(S.cash>=c){ S.cash-=c; S.grid[a]={type:t,lvl:1,off:0,spent:c,cells,rot}; if(t==='decoy') S.grid[a].fake=mode.fake||'ship'; reindex(); mode.at=-1; } }
 function disguise(){ if(S.mode&&S.mode.build==='decoy'){ S.mode.fake=DECOY_AS[(DECOY_AS.indexOf(S.mode.fake||'ship')+1)%DECOY_AS.length]; S.mode.at=-1; } }
 function rotate(){ if(S.mode&&(S.mode.build||S.mode.move!==undefined)) S.mode.rot=((S.mode.rot||0)+1)%4; }
+const canGrow=m=>m&&m.type!=='decoy'&&m.lvl>=GROW_FROM&&m.lvl<maxLv(m);
+const growCells=i=>{ const own=cellsOf(i), set=new Set(); for(const c of own) for(const j of nb(c)) if(S.occ[j]<0&&S.deposits[j]!=='crater') set.add(j); return [...set]; };
+function startGrow(){ const m=S.grid[S.sel]; if(!canGrow(m)||S.cash<upCost(m)||!growCells(S.sel).length) return; S.mode={grow:S.sel}; }
+function growInto(j){ const a=S.mode.grow, m=S.grid[a]; if(!growCells(a).includes(j)) return; const c=upCost(m); if(S.cash<c) return;
+  S.cash-=c; m.spent+=c; m.lvl++; m.g=(m.g||0)+1; m.cells=[...m.cells,j].sort((x,y)=>x-y);
+  const na=m.cells[0]; if(na!==a){ S.grid[a]=null; S.grid[na]=m; } reindex(); S.sel=na; S.mode=null; }
 function upgrade(){ const m=S.grid[S.sel]; if(!m||m.lvl>=maxLv(m)) return; const c=upCost(m); if(S.cash>=c){ S.cash-=c; m.spent+=c; m.lvl++; } }
 function sellMachine(){ const m=S.grid[S.sel]; if(!m) return; S.cash+=Math.round(m.spent*0.5); S.grid[S.sel]=null; reindex(); S.sel=-1; }
 function sellRes(r,f){ const q=S.stock[r]*f; S.cash+=q*sellPrice(r); S.stock[r]-=q; }
@@ -477,20 +492,29 @@ function hostTick(){
   if(t>=room.length-LAUNCH_SECS&&!room.launchSaid&&!hostMade.launch){ hostMade.launch=1; NET.update(`${DB_ROOT}rooms/${ROOM}`,{launchSaid:true}); feed(`[launch] GRAND LAUNCH! ${LAUNCH_SECS}s left: rockets and starships sell for x${LAUNCH_MULT}, factories count at full value`); }
   if(c&&c.status==='open'&&now()>c.deadline+1000) return failContract(c.id);
   const k=Math.floor((t-CT_FIRST)/CT_EVERY);           // index of the contract that should exist by now
+  if(t>=CT_FIRST-CT_WARN&&t<CT_FIRST&&!(room.nextCt&&room.nextCt.seq===0)&&!hostMade.ann0){ hostMade.ann0=1; announceNext(0); }
   if(t<CT_FIRST||t+CT_DUR>room.length-LAUNCH_SECS) return; // last contract always ends before the Grand Launch
   if(c&&c.status==='open') return;                     // never replace an open contract        // no contract that would run past the end
   if((c&&c.seq>=k)||hostMade.ct>=k) return;
   hostMade.ct=k; spawnContract(k,t/room.length);
 }
+const CT_POOL=f=>f<0.3?['ore','ice','plate','fuel']:f<0.6?['plate','fuel','rocket']:['rocket','starship'];
+function announceNext(seq){ const at=CT_FIRST+seq*CT_EVERY; if(at+CT_DUR>room.length-LAUNCH_SECS) return NET.set(rp('nextCt'),null);
+  const pool=CT_POOL(at/room.length), good=pool[Math.random()*pool.length|0];
+  NET.set(rp('nextCt'),{seq,good,at:room.startAt+at*1000});
+  feed(`[job] Next contract wants [${good}] at ${fmtClock(room.length-at)} left`); }
+const fmtClock=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
 function spawnContract(seq,f){
   const income=Object.values(room.players||{}).reduce((a,p)=>a+Math.max(0,p.income||0),0);
   const V=Math.max(150,income*CT_SIZE);
   // value target: any mix of the goods that are actually spare at this stage of the match
   // (sims showed specific intermediates like plates or rockets are eaten by players' own Rocket/Starship Yards)
-  const accept=f<0.3?['ore','ice','plate','fuel']:f<0.6?['plate','rocket','starship']:['rocket','starship'];
+  // one specific good, picked (and announced) CT_WARN seconds earlier; falls back to a random pick for this stage
+  const nx=room.nextCt, pool=CT_POOL(f), accept=[(nx&&nx.seq===seq&&nx.good)||pool[Math.random()*pool.length|0]];
   const needV=Math.round(V), ex=room.rightsFor||null; if(ex) NET.set(rp('rightsFor'),null);
   NET.set(rp('contract'),{id:Math.random().toString(36).slice(2,8),seq,exclusive:ex,client:CLIENTS[Math.random()*CLIENTS.length|0],accept,needV,gotV:0,got:{},contrib:{},
     reward:Math.round(needV*CT_REWARD),deadline:now()+CT_DUR*1000,status:'open'});
+  announceNext(seq+1);
   feed(`[job] New contract: $${fmt(needV)} of ${accept.map(r=>'['+r+']').join(' ')} in ${CT_DUR}s`);
 }
 async function contribute(r){
@@ -526,7 +550,8 @@ async function failContract(id){
 }
 function renderContract(){
   const c=room.contract, el=$('ct');
-  if(!c){ const t=(now()-room.startAt)/1000; el.innerHTML=`<span class="help">First contract arrives at ${Math.floor(CT_FIRST/60)}:${String(CT_FIRST%60).padStart(2,'0')} into the match${t>0&&t<CT_FIRST?` (in ${Math.ceil(CT_FIRST-t)}s)`:''}.</span>`; return; }
+  const nx=room.nextCt, nextLine=nx&&nx.at>now()?`<div class="row" style="margin-top:4px"><span class="cy">NEXT:</span> ${RICON[nx.good]} <b>${RNAME[nx.good]}</b> <span class="help">in ${Math.ceil((nx.at-now())/1000)}s · start stockpiling</span></div>`:'';
+  if(!c){ const t=(now()-room.startAt)/1000; el.innerHTML=(nextLine||`<span class="help">First contract arrives at ${Math.floor(CT_FIRST/60)}:${String(CT_FIRST%60).padStart(2,'0')} into the match${t>0&&t<CT_FIRST?` (in ${Math.ceil(CT_FIRST-t)}s)`:''}.</span>`); return; }
   const mine=goodsValue((c.contrib||{})[ME]), tot=Object.values(c.contrib||{}).reduce((a,g)=>a+goodsValue(g),0);
   const left=Math.max(0,Math.ceil((c.deadline-now())/1000));
   const head=c.status==='open'?`<b>${esc(c.client)}</b> · <b class="${left<20?'neg':''}">${left}s</b> · pays <b>$${fmt(c.reward)}</b>`
@@ -538,7 +563,7 @@ function renderContract(){
       ${c.status==='open'?`<button data-act="give" data-r="${r}" ${can?'':'disabled'}>Give</button>`:''}</div>`; }).join('');
   const share=tot?`Your share: ${Math.round(mine/tot*100)}% (≈ $${fmt(c.reward*mine/tot)})`:'Nobody has contributed yet.';
   const exl=c.exclusive?`<div class="help">${px('rights')} Exclusive to <b class="${c.exclusive===ME?'me':''}">${esc(room.players[c.exclusive]?room.players[c.exclusive].name:'?')}</b>: only they can deliver; only they take the penalty if it fails.</div>`:'';
-  el.innerHTML=`${head}${exl}${rows}<div class="help">${c.status==='open'?share+` · If it fails, everyone produces ${Math.round((1-CT_PENALTY)*100)}% less for ${CT_PEN_SECS}s and contributors get half their goods back.`:'Next contract soon.'}</div>`;
+  el.innerHTML=`${head}${exl}${rows}${c.status!=='open'?nextLine:''}<div class="help">${c.status==='open'?share+` · If it fails, everyone produces ${Math.round((1-CT_PENALTY)*100)}% less for ${CT_PEN_SECS}s and contributors get half their goods back.`:'Next contract soon.'}</div>`;
 }
 
 
@@ -783,15 +808,15 @@ function renderTarget(){
 // rank #1 among ALL players in your objective's stat = bonus of 10% of the lobby's average net worth, #2 = 4%.
 const OBJ_BONUS = [0.10, 0.04];
 const OBJECTIVES = {
-  admiral:  {n:'Fleet Admiral', d:'Produce the most starships.',                     stat:'ships'},
+  hoarder:  {n:'Hoarder',       d:'Hold the most rockets at the end (rockets you keep are rockets you did not turn into starships).', stat:'rockets'},
   broker:   {n:'Broker',        d:'Move the most value through accepted trades.',     stat:'trade'},
   contractor:{n:'Contractor',   d:'Deliver the most value to contracts.',             stat:'contract'},
   saboteur: {n:'Saboteur',      d:'Land the most sabotage attacks (blocked ones do not count).', stat:'sab'},
   collector:{n:'Collector',     d:'Win the most auctions.',                           stat:'auctions'},
-  tycoon:   {n:'Tycoon',        d:'Own the most valuable factory (total spent on machines).', stat:'factory'},
+  planner:  {n:'Planner',       d:'End with the most empty buildable cells on your grid.', stat:'space'},
 };
 const stat=(k,v)=>{ S.stats=S.stats||{}; S.stats[k]=(S.stats[k]||0)+v; };
-function finalStats(){ const st=Object.assign({ships:0,trade:0,contract:0,sab:0,auctions:0},S.stats||{}); st.factory=Math.round(S.grid.reduce((a,m)=>a+(m?m.spent:0),0)); for(const k in st) st[k]=Math.round(st[k]*100)/100; return st; }
+function finalStats(){ const st=Object.assign({ships:0,trade:0,contract:0,sab:0,auctions:0,rockets:0,space:0},S.stats||{}); st.factory=Math.round(S.grid.reduce((a,m)=>a+(m?m.spent:0),0)); st.rockets=Math.floor(S.stock.rocket); st.space=S.occ.filter((k,i)=>k<0&&(S.deposits[i]!=='crater'||S.trait==='land')).length; for(const k in st) st[k]=Math.round(st[k]*100)/100; return st; }
 function objectiveResults(ps){ // ps: players with done + stats; returns {id:{bonus,rank}}
   const done=ps.filter(p=>p.done&&p.stats), avg=done.reduce((a,p)=>a+(p.nw||0),0)/Math.max(1,done.length), out={};
   for(const p of done){ const o=OBJECTIVES[p.obj]; if(!o) continue; const v=p.stats[o.stat]||0;
@@ -868,7 +893,7 @@ function startGame(planet,startAt,length,solo,trait,seed,rareX){
   $('lobby').style.display='none'; $('game').style.display='block';
   ['lbBox','sabBox','ctBox','tradeBox','feedBox'].forEach(id=>$(id).style.display=solo?'none':'block');
   const fr=planet==='ferrous'?'helium':'crystal';
-  D.ship.d=`1 rocket + ${SHIP_RARE} ${RNAME[fr].toLowerCase()} → 1 starship worth $${PRICE.starship} (0.15/s). Needs an adjacent Rocket Yard. Your yard runs only on the OTHER world's rare (${RNAME[fr].toLowerCase()}), so you have to buy it from them.`+(solo?` In solo practice you can buy it from the Exchange for $${SOLO_RARE_PRICE} each.`:'');
+  D.ship.d=`1 rocket + ${shipRare()} ${RNAME[fr].toLowerCase()} → 1 starship worth $${PRICE.starship} (0.15/s). Needs an adjacent Rocket Yard. Your yard runs only on the OTHER world's rare (${RNAME[fr].toLowerCase()}), so you have to buy it from them.`+(solo?` In solo practice you can buy it from the Exchange for $${SOLO_RARE_PRICE} each.`:'');
   $('planetBadge').innerHTML=`${PLANETS[planet].i} <b>${PLANETS[planet].n}</b>`;
   const opts=['cash',...RES].map(r=>`<option value="${r}">${RNAME[r]}</option>`).join('');
   $('gr').innerHTML=opts; $('wr').innerHTML=opts; $('gr').value=PLANETS[planet].native==='cmine'?'crystal':'helium'; $('wr').value='cash';
@@ -904,7 +929,8 @@ document.addEventListener('pointerdown',e=>{
   else if(a==='rot') rotate();
   else if(a==='disguise') disguise();
   else if(a==='up') upgrade();
-  else if(a==='move'&&S.sel>=0) S.mode={move:S.sel,rot:S.grid[S.sel].rot||0,at:-1};
+  else if(a==='move'&&S.sel>=0) S.mode={move:S.sel,rot:0,at:-1};
+  else if(a==='grow'&&S.sel>=0) startGrow();
   else if(a==='sellm') sellMachine();
   else if(a==='sellr') sellRes(el.dataset.r,+el.dataset.f);
   else if(a==='auto') S.auto[el.dataset.r]=!S.auto[el.dataset.r];
@@ -933,7 +959,8 @@ document.addEventListener('keydown',e=>{
   else if(k>='0'&&k<='9'){ const t=shopOrder()[k==='0'?9:+k-1]; S.mode=(S.mode&&S.mode.build===t)?null:{build:t,rot:(S.mode&&S.mode.rot)||0,at:-1}; }
   else if(k==='r'||k==='R') rotate();
   else if(k==='u'||k==='U') upgrade();
-  else if((k==='m'||k==='M')&&S.sel>=0) S.mode={move:S.sel,rot:S.grid[S.sel].rot||0,at:-1};
+  else if((k==='m'||k==='M')&&S.sel>=0) S.mode={move:S.sel,rot:0,at:-1};
+  else if((k==='e'||k==='E')&&S.sel>=0) startGrow();
   render();
 });
 
@@ -947,6 +974,7 @@ function render(){
   const focus=S.sel>=0?S.sel:(S.hover>=0?S.occ[S.hover]:-1), nbs=(focus>=0&&S.grid[focus])?nbM(focus):[];
   const placing=S.mode&&(S.mode.build||S.mode.move!==undefined);
   let ghost=null, gbad=false;
+  if(S.mode&&S.mode.grow!==undefined&&S.grid[S.mode.grow]) ghost=growCells(S.mode.grow);
   if(placing){ const t=shapeT(S.mode), at=S.mode.at>=0?S.mode.at:S.hover;
     if(at>=0){ ghost=fitAt(t,S.mode.rot||0,at,S.mode.move); if(!ghost){ ghost=[at]; gbad=true; } } }
   for(let i=0;i<N*N;i++){
@@ -955,7 +983,7 @@ function render(){
     if(ghost&&ghost.includes(i)) cls+=gbad?' gbad':' ghost';
     const dep=S.deposits[i]; if(dep) cls+=' dep-'+dep;
     const depTag=dep?`<span class="dtag">${dep==='vein'?'VEIN':dep==='vent'?'VENT':''}</span>`:'';
-    if(!m){ if(placing&&dep!=='crater') cls+=' can'; c.className=cls; c.style.cssText=''; c.innerHTML=dep==='crater'?'<span class="dtag" style="position:static">CRATER</span>':depTag; c.title=dep?DEPOSITS[dep].n+': '+DEPOSITS[dep].d:''; continue; }
+    if(!m){ if(placing&&(dep!=='crater'||S.trait==='land')) cls+=' can'; c.className=cls; c.style.cssText=''; c.innerHTML=dep==='crater'?'<span class="dtag" style="position:static">CRATER</span>':depTag; c.title=dep?DEPOSITS[dep].n+': '+DEPOSITS[dep].d:''; continue; }
     const f=info(k); cls+=' mach'; if(f.blk) cls+=' blk'; else if(m.off>S.t) cls+=' off'; if(f.bad) cls+=' bad'; c.className=cls;
     // join the cells of one machine: hide the inner borders and fill the gap between them
     const r=i/N|0, col=i%N, same=j=>S.occ[j]===k, R=col<N-1&&same(i+1), Dn=r<N-1&&same(i+N), L=col>0&&same(i-1), U=r>0&&same(i-N);
@@ -985,10 +1013,11 @@ function render(){
       <td class="r">${S.solo&&r===foreignRare()?`<button data-act="buyx" ${S.cash<SOLO_RARE_PRICE*10?'disabled':''} title="Solo Exchange: buy 10 for $${SOLO_RARE_PRICE*10}">+10</button> `:''}<button data-act="auto" data-r="${r}" class="${S.auto[r]?'on':''}">${S.auto[r]?'ON':'off'}</button></td></tr>`;
   }).join('');
   const toks=Object.entries(S.tokens).filter(([,n])=>n>0).map(([t])=>`<button data-act="build" data-t="${t}" class="won ${S.mode&&S.mode.build===t?'on':''}" title="${esc(D[t].d)}">WON ${D[t].i} ${D[t].n} <b>won</b></button>`).join('');
-  $('shop').innerHTML=toks+shopOrder().map((t,k)=>{ const c=buildCost(t), full=isRareMine(t)&&count(t)>=RARE_MAX_COUNT;
-    if(full) return `<button disabled title="${esc(D[t].d)}"><span>${(k+1)%10}. ${D[t].i} ${D[t].n}</span> <b>max 3</b></button>`;
+  $('shop').innerHTML=toks+shopOrder().map((t,k)=>{ const c=buildCost(t), full=isRareMine(t)&&count(t)>=rareCap();
+    if(full) return `<button disabled title="${esc(D[t].d)}"><span>${(k+1)%10}. ${D[t].i} ${D[t].n}</span> <b>max ${rareCap()}</b></button>`;
     return `<button data-act="build" data-t="${t}" class="${S.mode&&S.mode.build===t?'on':''}" ${S.cash<c?'disabled':''} title="${esc(D[t].d)}"><span>${k<10?(k+1)%10+'.':''} ${D[t].i} ${D[t].n}</span> <b>${SHAPE_NAME[t]?`<i class="shp">${SHAPE_NAME[t]}</i> `:''}$${fmt(c)}</b></button>`; }).join('');
   const sp=$('selp');
+  if(S.mode&&S.mode.grow!==undefined){ sp.innerHTML=`Tap a highlighted empty cell next to it: the machine grows into it, gains a level and runs ×${GROW_X} faster. Esc cancels.`; if(!S.solo&&room) renderSocial(); return; }
   const rotB=t=>sizeOf(t)>1?`<button data-act="rot">Rotate (R)</button> `:'';
   if(S.mode&&S.mode.move!==undefined) sp.innerHTML=`${rotB(shapeT(S.mode))}Tap where it should go (5s offline). Big machines: tap once to see the outline, tap the outline to confirm. Esc cancels.`;
   else if(S.mode&&S.mode.build) sp.innerHTML=`${rotB(shapeT(S.mode))}${S.mode.build==='decoy'?`<button data-act="disguise">Looks like: ${D[shapeT(S.mode)].n}</button> `:''}Placing <b>${D[S.mode.build].n}</b>${SHAPE_NAME[shapeT(S.mode)]?` (${SHAPE_NAME[shapeT(S.mode)]} shape)`:''}: ${D[S.mode.build].d}<br><small>${sizeOf(shapeT(S.mode))>1?'Tap once to see the outline, tap the outline to build. ':''}Right-click or Esc to stop.</small>`;
@@ -997,6 +1026,7 @@ function render(){
     sp.innerHTML=`<b>${d.i} ${d.n}</b> — Level ${m.lvl}${f.st?` · <span class="${f.bad?'neg':''}">${f.st}</span>`:''}
       <div class="desc">${d.d}${['ext','proc'].includes(d.k)?`<br>Current speed: <b>${Math.round(f.s*100)}%</b> (each level ×${LV_MULT})`:''}</div>
       <div class="row"><button data-act="up" ${m.lvl>=maxLv(m)||S.cash<uc?'disabled':''}>${m.lvl>=maxLv(m)?'Max level':`Upgrade $${fmt(uc)} (U)`}</button>
+      ${canGrow(m)?`<button data-act="grow" ${S.cash<uc||!growCells(S.sel).length?'disabled':''} title="Upgrade AND take over an empty neighbouring cell: an extra ×${GROW_X} and more neighbours, but it uses space">Expand $${fmt(uc)} (E)</button>`:''}
       <button data-act="move">Move (M)</button><button data-act="sellm">Sell +$${Math.round(m.spent*0.5)}</button></div>`;
   } else sp.innerHTML='<span class="help">Click a machine to inspect it. Neighbours it touches are outlined in blue.</span>';
   if(!S.solo&&room) renderSocial();
@@ -1133,7 +1163,7 @@ function startStars(){
 // Test hook: in LOCAL test mode only (no Firebase), expose internals for automated multi-tab tests.
 function exposeForTests(){ const g={S:()=>S,room:()=>room,ROOM:()=>ROOM,ME:()=>ME,NET:()=>NET};
   for(const [k,f] of Object.entries(g)) Object.defineProperty(window,k,{get:f,configurable:true});
-  Object.assign(window,{clickCell,info,foreignRare,rp,now,upgrade,count,upCost,PLANETS,TRAITS,DEPOSITS,netWorth,tick,advance}); }
+  Object.assign(window,{clickCell,info,foreignRare,rp,now,upgrade,count,upCost,PLANETS,TRAITS,DEPOSITS,netWorth,tick,advance,buildCost,maxLv,finalStats,reindex,procInp}); }
 // ============ BOOT ============
 applySkin();
 try{ $('nameIn').value=localStorage.getItem('oc_name')||''; }catch(e){}

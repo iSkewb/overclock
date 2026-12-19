@@ -4,14 +4,17 @@
 // which stands in for the cross-planet trade. Use it to compare variants, not for absolute numbers.
 const ov = JSON.parse(process.argv[2] || '{}');
 const N = ov.N || 6, GAME = ov.GAME || 900, START = 50, RARE_P = ov.rareP || 18;
-const COST_GROWTH = 1.5, UP_COST = ov.upCost || 3, LV_MULT = ov.lvMult || 1.8, MAXLV = 7, RARE_MAX_LV = 3, RARE_MAX_COUNT = 3;
+const COST_GROWTH = 1.5, UP_COST = ov.upCost || 2.7, LV_MULT = ov.lvMult || 1.8, MAXLV = 7, RARE_MAX_LV0 = 3, RARE_MAX_COUNT0 = 3;
+const TRAIT = ov.trait || 'none';
+const RARE_MAX_LV = TRAIT==='belt'?4:RARE_MAX_LV0, RARE_MAX_COUNT = TRAIT==='belt'?6:RARE_MAX_COUNT0;
+const SHIP_RARE = TRAIT==='wright'?1:2, PT_MULT = TRAIT==='hub'?(ov.hubX||1.4):1;
 const PRICE = {ore:1, ice:1, plate:5, fuel:5, rocket:40, starship:325};
 const BASE = {mine:20, quarry:20, gen:90, smelter:120, fab:120, cooler:150, asm:400, market:300, cmine:150, siphon:150, ship:1500, ...(ov.cost||{})};
 const UPBASE = {...BASE, ...(ov.upBase||{})};
 const SHAPES = ov.shapes === false ? {} : {
   smelter:[[0,0],[0,1]], fab:[[0,0],[0,1]],
   asm:[[0,0],[1,0],[1,1]],
-  market:[[0,0],[0,1],[0,2],[1,1]],
+  market:[[0,0],[0,1]],
   ship:[[0,0],[0,1],[1,0],[1,1]],
   ...(ov.shapeOver||{})
 };
@@ -20,6 +23,8 @@ function rots(t){ const base = SHAPES[t] || [[0,0]]; const out = [], seen = new 
   for (let k = 0; k < 4; k++){ const mr = Math.min(...s.map(p=>p[0])), mc = Math.min(...s.map(p=>p[1]));
     const n = s.map(([r,c])=>[r-mr,c-mc]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]); const key = JSON.stringify(n);
     if (!seen.has(key)){ seen.add(key); out.push(n); } s = s.map(([r,c])=>[c,-r]); } return out; }
+if (TRAIT==='lowg') SHAPES.asm=[[0,0],[0,1]];
+if (TRAIT==='wright') BASE.ship*=(ov.wrightX||1.5);
 const ROTS = {}; for (const t of Object.keys(BASE)) ROTS[t] = rots(t);
 const nb = i => { const r=i/N|0, c=i%N, o=[]; if(r>0)o.push(i-N); if(r<N-1)o.push(i+N); if(c>0)o.push(i-1); if(c<N-1)o.push(i+1); return o; };
 const NB = [...Array(N*N)].map((_,i)=>nb(i));
@@ -38,13 +43,16 @@ const PL = {ferrous:{mine:1.5, quarry:0.7, native:'cmine'}, glacial:{mine:0.7, q
 function occOf(S){ const o = Array(N*N).fill(-1); S.ms.forEach((m,k)=>m.cells.forEach(c=>o[c]=k)); return o; }
 function nbrs(S, k){ const m=S.ms[k], set=new Set(); for(const c of m.cells) for(const j of NB[c]){ const q=S.occ[j]; if(q>=0&&q!==k) set.add(q); } return [...set]; }
 const hasDep=(S,m,d)=>m.cells.some(c=>S.dep[c]===d);
+const DIAG = [...Array(N*N)].map((_,i)=>{ const r=i/N|0,c=i%N,o=[]; for(const [a,b] of [[-1,-1],[-1,1],[1,-1],[1,1]]){ const rr=r+a,cc=c+b; if(rr>=0&&cc>=0&&rr<N&&cc<N) o.push(rr*N+cc); } return o; });
+function diagCores(S,k){ const m=S.ms[k], set=new Set(); for(const c of m.cells) for(const j of [...DIAG[c],...NB[c]]){ const q=S.occ[j]; if(q>=0&&q!==k&&S.ms[q].t==='cooler') set.add(q); } return set.size; }
 function speeds(S){
   const sp = S.ms.map(()=>0);
-  S.ms.forEach((m,k)=>{ const ns = nbrs(S,k).map(q=>S.ms[q].t), cnt = ts=>ns.filter(t=>ts.includes(t)).length, L = Math.pow(LV_MULT, m.lvl-1);
+  S.ms.forEach((m,k)=>{ const ns = nbrs(S,k).map(q=>S.ms[q].t), cnt = ts=>ns.filter(t=>ts.includes(t)).length, L = Math.pow(LV_MULT, m.lvl-1)*Math.pow(ov.growX||1, m.g||0);
     if (['mine','quarry','cmine','siphon'].includes(m.t)) sp[k] = L*(1+0.3*cnt(['gen']))*(PL[S.pl][m.t]||1)*(hasDep(S,m,'vein')?1.6:1);
     else if (['smelter','fab','asm','ship'].includes(m.t)){
       const n = m.t==='smelter'?cnt(['mine']):m.t==='fab'?cnt(['quarry']):m.t==='asm'?Math.min(cnt(['smelter']),cnt(['fab'])):cnt(['asm']);
-      sp[k] = n ? L*(1+0.5*(n-1))*(1+0.4*cnt(['cooler']))*(hasDep(S,m,'vent')?1.4:1) : 0; }
+      const cores = TRAIT==='minds'?diagCores(S,k):cnt(['cooler']), sol = (TRAIT==='solar'&&(m.t==='smelter'||m.t==='fab'||(ov.solarAsm&&m.t==='asm')))?1+0.3*cnt(['gen']):1;
+      sp[k] = n ? L*(1+0.5*(n-1))*(1+(TRAIT==='minds'?(ov.mindsB||0.3):0.4)*cores)*sol*(hasDep(S,m,'vent')?1.4:1) : 0; }
     else if (m.t==='market') sp[k] = 1+0.25*Math.min(PORT_CAP, cnt(['smelter','fab','asm','ship'])); });
   return sp; }
 const RATE = {mine:1, quarry:1, cmine:0.4, siphon:0.4, smelter:0.5, fab:0.5, asm:0.3, ship:0.15};
@@ -54,16 +62,18 @@ function income(S){ // steady-state $/s
   const ore = cap.mine||0, ice = cap.quarry||0, own = (cap.cmine||0)+(cap.siphon||0);
   const plate = Math.min(cap.smelter||0, ore/2), fuel = Math.min(cap.fab||0, ice/2);
   const rocket = Math.min(cap.asm||0, plate, fuel), ship = Math.min(cap.ship||0, rocket);
-  return (ore-2*plate)*1 + (ice-2*fuel)*1 + own*RARE_P + (plate-rocket)*5*port + (fuel-rocket)*5*port + (rocket-ship)*40*port + ship*(325-2*RARE_P);
+  return (ore-2*plate)*1 + (ice-2*fuel)*1 + own*RARE_P + (plate-rocket)*5*PT_MULT*port + (fuel-rocket)*5*PT_MULT*port + (rocket-ship)*40*port + ship*(325-SHIP_RARE*RARE_P);
 }
 const count=(S,t)=>S.ms.filter(m=>m.t===t).length;
 const buildCost=(S,t)=>Math.round(BASE[t]*Math.pow(COST_GROWTH,count(S,t)));
 const upCost=m=>Math.round(UPBASE[m.t]*Math.pow(UP_COST,m.lvl));
 function placements(S, t, extraOcc){ const out=[];
   for (const sh of ROTS[t]) for (let a=0;a<N*N;a++){ const r0=a/N|0, c0=a%N, cells=[]; let ok=true;
-    for (const [dr,dc] of sh){ const r=r0+dr, c=c0+dc; if(r>=N||c>=N){ok=false;break;} const i=r*N+c; if(S.occ[i]>=0||S.dep[i]==='crater'||(extraOcc&&extraOcc.has(i))){ok=false;break;} cells.push(i); }
+    for (const [dr,dc] of sh){ const r=r0+dr, c=c0+dc; if(r>=N||c>=N){ok=false;break;} const i=r*N+c; if(S.occ[i]>=0||(S.dep[i]==='crater'&&!(TRAIT==='land'&&sh.length===1))||(extraOcc&&extraOcc.has(i))){ok=false;break;} cells.push(i); }
     if (ok) out.push(cells); } return out; }
-function withM(S, adds, upIdx){ const T={...S, ms:S.ms.map(m=>({...m}))}; for(const a of adds) T.ms.push({t:a.t,lvl:1,cells:a.cells}); if(upIdx!=null) T.ms[upIdx].lvl++; T.occ=occOf(T); return T; }
+const GROW_FROM = ov.growFrom||99; // upgrading past this level needs an empty neighbouring cell, which the machine takes over
+function withM(S, adds, upIdx, growCell){ const T={...S, ms:S.ms.map(m=>({...m}))}; for(const a of adds) T.ms.push({t:a.t,lvl:1,cells:a.cells}); if(upIdx!=null){ T.ms[upIdx].lvl++; if(growCell!=null){ T.ms[upIdx].cells=[...T.ms[upIdx].cells,growCell]; T.ms[upIdx].g=(T.ms[upIdx].g||0)+1; } } T.occ=occOf(T); return T; }
+const freeNbrs=(S,k)=>{ const set=new Set(); for(const c of S.ms[k].cells) for(const j of NB[c]) if(S.occ[j]<0&&(S.dep[j]!=='crater'||TRAIT==='land')) set.add(j); return [...set]; };
 const TYPES = pl => ['mine','quarry','gen','smelter','fab','cooler','asm','market',PL[pl].native,'ship'];
 const SMALL=['mine','quarry','gen','cooler','cmine','siphon'];
 function decide(S, left){
@@ -77,7 +87,9 @@ function decide(S, left){
       if (t==='smelter'||t==='fab'||t==='asm'){ const pt = t==='asm'?'ship':'asm', pc=buildCost(T,pt), used=new Set(cells);
         for (const c2 of placements(T,pt)){ if(!c2.some(i=>cells.some(j=>NB[j].includes(i)))) continue;
           const T2=withM(T,[{t:pt,cells:c2}]); consider(income(T2)-inc0, c+pc, {adds:[{t,cells},{t:pt,cells:c2}]}); } } } }
-  S.ms.forEach((m,k)=>{ const mx=(m.t==='cmine'||m.t==='siphon')?RARE_MAX_LV:MAXLV; if(m.lvl>=mx) return; const T=withM(S,[],k); consider(income(T)-inc0, upCost(m), {up:k}); });
+  S.ms.forEach((m,k)=>{ const mx=(m.t==='cmine'||m.t==='siphon')?RARE_MAX_LV:MAXLV; if(m.lvl>=mx) return;
+    if(m.lvl>=GROW_FROM){ for(const g of freeNbrs(S,k)){ const T=withM(S,[],k,g); consider(income(T)-inc0, upCost(m), {up:k,grow:g}); } if(!ov.growOpt) return; }
+    const T=withM(S,[],k); consider(income(T)-inc0, upCost(m), {up:k}); });
   if(best) best.alts=Object.values(byKey).sort((a,b)=>b.sc-a.sc).slice(0,LOOK_K); return best; }
 const LOOK_K=ov.lookK||3;
 function cloneS(S){ return {...S, ms:S.ms.map(m=>({...m,cells:m.cells})), occ:[...S.occ], log:[]}; }
@@ -97,7 +109,7 @@ function finish(S){
       if (plan && S.look && plan.alts.length>1 && plan.cost>=(ov.lookMin||100)){ let bv=-1, bp=plan; // lookahead: play each alternative out greedily to the end
         for (const alt of plan.alts){ const T=cloneS(S); T.look=false; T.forced=alt; const v=finish(T); if(v>bv){ bv=v; bp=alt; } } plan=bp; } }
     if (plan && S.cash >= plan.cost){ const a=plan.act; S.cash-=plan.cost; S.spent+=plan.cost;
-      if (a.up!=null){ S.ms[a.up].lvl++; S.log.push([S.t,'^'+S.ms[a.up].t]); } else { for(const x of a.adds){ S.ms.push({t:x.t,lvl:1,cells:x.cells}); S.log.push([S.t,x.t]); } }
+      if (a.up!=null){ if(a.grow!=null&&S.occ[a.grow]>=0){ plan=null; continue; } S.ms[a.up].lvl++; if(a.grow!=null){ S.ms[a.up].cells=[...S.ms[a.up].cells,a.grow]; S.ms[a.up].g=(S.ms[a.up].g||0)+1; } S.log.push([S.t,'^'+S.ms[a.up].t]); } else { for(const x of a.adds){ S.ms.push({t:x.t,lvl:1,cells:x.cells}); S.log.push([S.t,x.t]); } }
       S.occ=occOf(S); plan=null; continue; }
     const dt=2; S.cash += income(S)*dt; S.t += dt; if (S.t % 20 === 0) plan=null; // re-plan now and then
   }
@@ -109,6 +121,6 @@ const seeds = ov.seeds || 6, res=[];
 if (ov.one){ const [sd,pl]=ov.one; const r=run(sd*7919,pl); console.log(JSON.stringify({s:sd,pl,nw:Math.round(r.nw),yards:r.yards,port:r.port,free:r.free,builds:r.builds,ups:r.ups,order:r.order,grid:draw(r.S)})); process.exit(0); }
 for (let s=1; s<=seeds; s++) for (const pl of ['ferrous','glacial']){ let b=null, all=[]; for(const ms of (ov.small||(ov.look?[99]:[6,8,10,12,14,16,18,99]))){ const r=run(s*7919,pl,ms); r.ms=ms; all.push(r.nw); if(!b||r.nw>b.nw) b=r; } b.spread=Math.round(100*(1-Math.min(...all)/b.nw)); res.push({s,pl,...b}); }
 const avg=a=>Math.round(a.reduce((x,y)=>x+y,0)/a.length);
-console.log(`N=${N} shapes=${ov.shapes!==false} upCost=${UP_COST} | avgNW=${avg(res.map(r=>r.nw))} free cells at end=${(res.reduce((a,r)=>a+r.free,0)/res.length).toFixed(1)} builds=${avg(res.map(r=>r.builds))} upgrades=${avg(res.map(r=>r.ups))} buys in last 3 min=${avg(res.map(r=>r.last3))} bestSmall=${res.map(r=>r.ms).join(',')} yards=${res.map(r=>r.yards).join(' ')}`);
+console.log(`N=${N} shapes=${ov.shapes!==false} upCost=${UP_COST} | avgNW=${avg(res.map(r=>r.nw))} free cells at end=${(res.reduce((a,r)=>a+r.free,0)/res.length).toFixed(1)} builds=${avg(res.map(r=>r.builds))} upgrades=${avg(res.map(r=>r.ups))} grows=${avg(res.map(r=>r.S.ms.reduce((a,m)=>a+(m.g||0),0)))} buys in last 3 min=${avg(res.map(r=>r.last3))} bestSmall=${res.map(r=>r.ms).join(',')} yards=${res.map(r=>r.yards).join(' ')}`);
 const orders=new Set(res.filter(r=>r.pl==='ferrous').map(r=>r.order)); console.log(`distinct Ferrous openings (first 14 buys) across ${seeds} grids: ${orders.size}`);
 if (ov.verbose) for (const r of res){ console.log(r.s, r.pl, Math.round(r.nw), 'bestSmall', r.ms, 'worst policy -'+r.spread+'%', 'yards', r.yards, 'ports', r.port, 'free', r.free, '\n  ', r.order, '\n  late:', r.late); if(ov.verbose>1) console.log(draw(r.S)); }
