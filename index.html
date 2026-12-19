@@ -215,7 +215,7 @@ const D = {
   siphon: {n:'Helium Siphon',  i:'🌫️', c:150, k:'ext', out:'helium',  r:0.4, d:'Glacial worlds only. Siphons 0.4 helium-3/s. Rare deposits are limited: max 3 per world, max level 3. +30% per adjacent Solar Array.'},
   fusion: {n:'Fusion Reactor', i:'⚛️', c:0, k:'boost', unique:true, d:'Auction prize, one per match: +60% speed to every adjacent Drill, Harvester, Rare Mine or processor.'},
   core:   {n:'Deep Core Drill',i:'🌋', c:0, k:'ext', unique:true, outs:{ore:2,ice:2}, d:'Auction prize, one per match: digs 2 ore AND 2 ice per second and counts as a supplier for Foundries and Electrolyzers. +30% per adjacent Solar Array.'},
-  decoy:  {n:'Decoy',          i:'?', c:60,  k:'boost', d:'Does nothing except fool enemy blockades and radar: they see it as a real machine and waste shots on it.'},
+  decoy:  {n:'Decoy',          i:'?', c:60,  k:'boost', d:'Does nothing except fool enemy blockades and radar: they see it as a real machine and waste shots on it. Pick what it looks like; it takes that machine\'s shape.'},
   ship:   {n:'Starship Yard',  i:'🛸', c:1500,k:'proc', inp:null, out:'starship', r:0.15, sup:['asm'], d:''}
 };
 // World traits (one per player, unique while there are enough): each shifts which build is best. Values from bot sims (≈ +7–15% each).
@@ -320,10 +320,10 @@ const shopOrder=()=>['mine','quarry','gen','smelter','fab','cooler','asm','marke
 const SHAPES = {
   smelter:[[0,0],[0,1]], fab:[[0,0],[0,1]],
   asm:[[0,0],[1,0],[1,1]],
-  market:[[0,0],[0,1],[0,2],[1,1]],
+  market:[[0,0],[0,1]],
   ship:[[0,0],[0,1],[1,0],[1,1]],
 };
-const SHAPE_NAME = {smelter:'1×2', fab:'1×2', asm:'L', market:'T', ship:'2×2'};
+const SHAPE_NAME = {smelter:'1×2', fab:'1×2', asm:'L', market:'1×2', ship:'2×2'};
 function shapeRots(t){ const base=SHAPES[t]||[[0,0]], out=[], seen=new Set(); let sh=base;
   for(let k=0;k<4;k++){ const mr=Math.min(...sh.map(p=>p[0])), mc=Math.min(...sh.map(p=>p[1]));
     const n=sh.map(([r,c])=>[r-mr,c-mc]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]), key=JSON.stringify(n);
@@ -331,6 +331,9 @@ function shapeRots(t){ const base=SHAPES[t]||[[0,0]], out=[], seen=new Set(); le
   return out; }
 const ROTS={}; const rotsOf=t=>ROTS[t]||(ROTS[t]=shapeRots(t));
 const sizeOf=t=>(SHAPES[t]||[[0,0]]).length;
+const DECOY_AS=['ship','asm','smelter','fab','market','cooler'];
+// the shape a build/move uses: a Decoy takes the footprint of the machine it pretends to be
+const shapeT=mode=>{ if(mode.move!==undefined){ const m=S.grid[mode.move]; return m.type==='decoy'?m.fake:m.type; } return mode.build==='decoy'?(mode.fake||'ship'):mode.build; };
 // Cells the shape would cover so that it includes cell `at` (null if it can't fit there). `ignore` = an anchor whose cells count as free (moving).
 function fitAt(t,rot,at,ignore){ if(at<0) return null; const sh=rotsOf(t)[rot%rotsOf(t).length], ar=at/N|0, ac=at%N;
   for(const [pr,pc] of sh){ const cells=[]; let ok=true;
@@ -405,11 +408,11 @@ function clickCell(i,touch){
   if(S.over||S.t<=0&&!S.solo&&now()<S.startAt) return;
   const k=S.occ[i], mode=S.mode;
   if(mode&&(mode.build||mode.move!==undefined)&&!(k>=0&&k!==mode.move)){ // tapping another machine stops placing and selects it
-    const t=mode.build||S.grid[mode.move].type, cells=fitAt(t,mode.rot||0,i,mode.move);
+    const t=mode.build||S.grid[mode.move].type, st=shapeT(mode), cells=fitAt(st,mode.rot||0,i,mode.move);
     // phones have no hover: the first tap shows where a big machine would go, a tap on that outline places it
-    if(touch&&sizeOf(t)>1&&!(mode.at>=0&&(fitAt(t,mode.rot||0,mode.at,mode.move)||[]).includes(i))){ mode.at=i; return; }
+    if(touch&&sizeOf(st)>1&&!(mode.at>=0&&(fitAt(st,mode.rot||0,mode.at,mode.move)||[]).includes(i))){ mode.at=i; return; }
     if(!cells) return;
-    if(mode.at>=0&&touch) { const g=fitAt(t,mode.rot||0,mode.at,mode.move); if(g) return placeCells(t,g); }
+    if(mode.at>=0&&touch) { const g=fitAt(st,mode.rot||0,mode.at,mode.move); if(g) return placeCells(t,g); }
     return placeCells(t,cells);
   }
   S.mode=null; S.sel=k>=0?k:-1;
@@ -418,7 +421,8 @@ function placeCells(t,cells){ const mode=S.mode, a=cells[0], rot=mode.rot||0;
   if(mode.move!==undefined){ const src=mode.move, m=S.grid[src]; S.grid[src]=null; m.cells=cells; m.rot=rot; m.off=S.t+5; S.grid[a]=m; reindex(); S.sel=a; S.mode=null; return; }
   if(D[t].unique){ if((S.tokens[t]||0)>0){ S.tokens[t]--; S.grid[a]={type:t,lvl:1,off:0,spent:0,cells,rot}; reindex(); S.mode=null; } return; }
   const c=buildCost(t); if(isRareMine(t)&&count(t)>=RARE_MAX_COUNT) return;
-  if(S.cash>=c){ S.cash-=c; S.grid[a]={type:t,lvl:1,off:0,spent:c,cells,rot}; if(t==='decoy') S.grid[a].fake=['asm','smelter','fab','ship','market','cooler'][Math.random()*6|0]; reindex(); mode.at=-1; } }
+  if(S.cash>=c){ S.cash-=c; S.grid[a]={type:t,lvl:1,off:0,spent:c,cells,rot}; if(t==='decoy') S.grid[a].fake=mode.fake||'ship'; reindex(); mode.at=-1; } }
+function disguise(){ if(S.mode&&S.mode.build==='decoy'){ S.mode.fake=DECOY_AS[(DECOY_AS.indexOf(S.mode.fake||'ship')+1)%DECOY_AS.length]; S.mode.at=-1; } }
 function rotate(){ if(S.mode&&(S.mode.build||S.mode.move!==undefined)) S.mode.rot=((S.mode.rot||0)+1)%4; }
 function upgrade(){ const m=S.grid[S.sel]; if(!m||m.lvl>=maxLv(m)) return; const c=upCost(m); if(S.cash>=c){ S.cash-=c; m.spent+=c; m.lvl++; } }
 function sellMachine(){ const m=S.grid[S.sel]; if(!m) return; S.cash+=Math.round(m.spent*0.5); S.grid[S.sel]=null; reindex(); S.sel=-1; }
@@ -840,7 +844,8 @@ function startMatch(){
   // odd counts: the smaller side's rare mines produce x(bigger side / smaller side), so the rare everyone else needs isn't scarce
   // (bot sims, 5 players: Ferrous/Glacial net worth 0.59 -> 1.04 with x1.5)
   const nF=Math.ceil(ids.length/2), nG=Math.floor(ids.length/2), boostG=nG?nF/nG:1;
-  ids.forEach((id,k)=>{ const pl=k%2?'glacial':'ferrous'; up[`players/${id}/planet`]=pl; up[`players/${id}/trait`]=tr[k%tr.length]; up[`players/${id}/seed`]=1+Math.floor(Math.random()*2e9); up[`players/${id}/rareX`]=pl==='glacial'?Math.round(boostG*100)/100:1; });
+  const gridSeed=1+Math.floor(Math.random()*2e9); // everyone plays the same grid this match, so grid luck can't decide it
+  ids.forEach((id,k)=>{ const pl=k%2?'glacial':'ferrous'; up[`players/${id}/planet`]=pl; up[`players/${id}/trait`]=tr[k%tr.length]; up[`players/${id}/seed`]=gridSeed; up[`players/${id}/rareX`]=pl==='glacial'?Math.round(boostG*100)/100:1; });
   NET.update(`${DB_ROOT}rooms/${ROOM}`,up);
 }
 function onRoom(){
@@ -897,6 +902,7 @@ document.addEventListener('pointerdown',e=>{
   if(a==='cell') clickCell(+el.dataset.i,e.pointerType==='touch'||e.pointerType==='pen');
   else if(a==='build') S.mode=(S.mode&&S.mode.build===el.dataset.t)?null:{build:el.dataset.t,rot:(S.mode&&S.mode.rot)||0,at:-1};
   else if(a==='rot') rotate();
+  else if(a==='disguise') disguise();
   else if(a==='up') upgrade();
   else if(a==='move'&&S.sel>=0) S.mode={move:S.sel,rot:S.grid[S.sel].rot||0,at:-1};
   else if(a==='sellm') sellMachine();
@@ -941,7 +947,7 @@ function render(){
   const focus=S.sel>=0?S.sel:(S.hover>=0?S.occ[S.hover]:-1), nbs=(focus>=0&&S.grid[focus])?nbM(focus):[];
   const placing=S.mode&&(S.mode.build||S.mode.move!==undefined);
   let ghost=null, gbad=false;
-  if(placing){ const t=S.mode.build||S.grid[S.mode.move].type, at=S.mode.at>=0?S.mode.at:S.hover;
+  if(placing){ const t=shapeT(S.mode), at=S.mode.at>=0?S.mode.at:S.hover;
     if(at>=0){ ghost=fitAt(t,S.mode.rot||0,at,S.mode.move); if(!ghost){ ghost=[at]; gbad=true; } } }
   for(let i=0;i<N*N;i++){
     const k=S.occ[i], m=k>=0?S.grid[k]:null, c=cells[i]; let cls='cell';
@@ -984,8 +990,8 @@ function render(){
     return `<button data-act="build" data-t="${t}" class="${S.mode&&S.mode.build===t?'on':''}" ${S.cash<c?'disabled':''} title="${esc(D[t].d)}"><span>${k<10?(k+1)%10+'.':''} ${D[t].i} ${D[t].n}</span> <b>${SHAPE_NAME[t]?`<i class="shp">${SHAPE_NAME[t]}</i> `:''}$${fmt(c)}</b></button>`; }).join('');
   const sp=$('selp');
   const rotB=t=>sizeOf(t)>1?`<button data-act="rot">Rotate (R)</button> `:'';
-  if(S.mode&&S.mode.move!==undefined) sp.innerHTML=`${rotB(S.grid[S.mode.move].type)}Tap where it should go (5s offline). Big machines: tap once to see the outline, tap the outline to confirm. Esc cancels.`;
-  else if(S.mode&&S.mode.build) sp.innerHTML=`${rotB(S.mode.build)}Placing <b>${D[S.mode.build].n}</b>${SHAPE_NAME[S.mode.build]?` (${SHAPE_NAME[S.mode.build]} shape)`:''}: ${D[S.mode.build].d}<br><small>${sizeOf(S.mode.build)>1?'Tap once to see the outline, tap the outline to build. ':''}Right-click or Esc to stop.</small>`;
+  if(S.mode&&S.mode.move!==undefined) sp.innerHTML=`${rotB(shapeT(S.mode))}Tap where it should go (5s offline). Big machines: tap once to see the outline, tap the outline to confirm. Esc cancels.`;
+  else if(S.mode&&S.mode.build) sp.innerHTML=`${rotB(shapeT(S.mode))}${S.mode.build==='decoy'?`<button data-act="disguise">Looks like: ${D[shapeT(S.mode)].n}</button> `:''}Placing <b>${D[S.mode.build].n}</b>${SHAPE_NAME[shapeT(S.mode)]?` (${SHAPE_NAME[shapeT(S.mode)]} shape)`:''}: ${D[S.mode.build].d}<br><small>${sizeOf(shapeT(S.mode))>1?'Tap once to see the outline, tap the outline to build. ':''}Right-click or Esc to stop.</small>`;
   else if(S.sel>=0&&S.grid[S.sel]){
     const m=S.grid[S.sel], d=D[m.type], f=info(S.sel), uc=upCost(m);
     sp.innerHTML=`<b>${d.i} ${d.n}</b> — Level ${m.lvl}${f.st?` · <span class="${f.bad?'neg':''}">${f.st}</span>`:''}
