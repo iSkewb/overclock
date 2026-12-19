@@ -1,0 +1,97 @@
+# Overclock: Space Race
+
+Multiplayer rooms (2–6 players), planets with rare resources, a binding trade board, public contracts, auctions, sabotage, and a live leaderboard.
+
+## Play
+**https://iskewb.github.io/overclock/**: create a room, share the 4-letter code, and everyone joins from that link.
+
+To test alone with several tabs and no internet database, add `?local` to the address (https://iskewb.github.io/overclock/?local).
+
+## How this build is hosted
+- **GitHub Pages** serves `index.html` from the `main` branch (Settings → Pages → Deploy from a branch → `main` / root). `.nojekyll` stops GitHub from processing the files.
+- **Firebase:** the game shares the **herd-mind** Firebase project (Realtime Database, free Spark plan) with Herd Mind. All Overclock data lives under `overclock/rooms/…`, so it never touches Herd Mind's `rooms/`.
+- Players are signed in anonymously, as in Herd Mind; the database rules require it.
+- **Database rules:** `database.rules.json` here is Herd Mind's rules plus an `overclock` section. Paste the whole file into Firebase console → Realtime Database → Rules → Publish. Changing rules only in this repo does nothing.
+
+## How a match works
+- Host creates a room and shares the 4-letter code; host picks 10/15/20 minutes (15 is the default) and starts.
+- Players are split between **Ferrous Asteroid** (ore ×1.5, ice ×0.7, can build 💎 Crystal Mines) and **Glacial Moon** (ice ×1.5, ore ×0.7, can build 🌫️ Helium Siphons).
+- The **Starship Yard** (🛸, $325 each) turns 1 rocket + 2 of the **other** world's rare into a starship: Ferrous yards burn helium-3, Glacial yards burn crystals. Your own rare is only worth selling.
+- Rare deposits are limited: at most 3 Crystal Mines / Helium Siphons per world, max level 3.
+- **Trades are binding:** posting an offer locks up what you're giving; it goes to whoever accepts first, or comes back if you cancel. Escrowed goods still count toward your net worth.
+- **Contracts:** from 2:30, the host's browser posts a public contract every 2 minutes (90 s to fill). It asks for about 60 seconds of the whole lobby's income.
+  - The last contract always ends before the Grand Launch starts.
+  - It asks for a **dollar value** of goods, not specific goods, and accepts any mix from a list that changes over the match: early ore, ice, plates and fuel; mid-game plates, rockets and starships; late rockets and starships.
+  - Anyone can **Give** toward it. Goods are handed over immediately.
+  - If it's filled, the reward (1.4× the goods' base value) is split by each player's share of the value delivered.
+  - If it fails, **everyone** produces 20% less for 60 s, and contributors get back half of what they gave.
+  - A fully built Spaceport sells for up to 2×, which is more than contracts pay. So the leaders are tempted to let others fill them, and that's the free-rider tension.
+- **Auctions:** from 1:30, the host's browser runs an auction every 2 minutes, 60 s apart from contracts. A panel appears at the bottom of the screen while factories keep running.
+  - **Live (2 of 3):** 20 s on the clock. Raises must be at least 10%, and any bid leaves at least 3 s on the clock (anti-snipe). Your bid is held, and refunded automatically if someone outbids you.
+  - **Sealed (1 of 3):** 15 s to submit a hidden bid (you can raise it). Only an encrypted fingerprint of each bid is shared until bidding closes; then every bidder's browser reveals its bid (4 s), the host checks it against the fingerprint, the highest valid bid wins and pays, and everyone else gets their money back.
+  - **Prizes:** ⚛️ Fusion Reactor and 🌋 Deep Core Drill (unique machines, one each per match, placed for free from your Build panel); 🏦 Galactic Exchange Seat (+30% on all your sales); 💾 Overclock Chip (+15% to all your machines, stacks); 📦 Rare Cache (crystals + helium-3); 📜 Contract Rights (the next contract is yours alone, including the penalty if it fails).
+  - Opening bids scale with the average player's income.
+  - The winner of an auction sits out the next one.
+- **Sabotage** (opens at 3:00): pick a target in the Sabotage panel. Prices are a percentage of the **target's** net worth, so hitting the leader costs the most.
+  - **Blockades:** aim at a blank copy of their 6×6 grid and fire a 1×1 (0.7%), 2×2 (1.5%) or full row/column (2%) strike. Machines hit go offline for 20 s (12 s for a line), and anything relying on them loses its bonus too. Your hits and misses stay on that player's targeting map, Battleship-style, but they may rearrange since.
+  - **Radar 3×3** (0.5%) reveals an area without damage. **Heist** (1%) steals 8% of a resource you choose. **Embargo** (0.7%) locks them out of the trade board for 30 s.
+  - **Defenses:** a **Firewall** (1.5% of your own net worth) blocks the next attack. A **Decoy** ($60, Build panel) looks like a real machine to blockades and radar.
+  - After being hit, a player is immune for 30 s. With 3+ players you can't hit the same person twice in a row.
+  - Attacks are announced in the feed but anonymous. The victim can pay 1% of their net worth to **Reveal** the attacker to everyone.
+- **Every world is different:** each player gets a random **trait** (Asteroid Belt, Solar Belt, Low Gravity, Shipwright Guild, Machine Minds, Cheap Land or Trade Hub; shown in the header). Each grid also has random **deposits**: 3 rich veins (+60% for extractors), 2 thermal vents (+40% for processors) and 2 craters where nothing can be built. The best layout changes every match. Grids follow fairness rules: no crater in the centre 4 cells, no vein or vent in a corner, every vein and vent has at least 3 buildable neighbours, and at least one vein touches a vent.
+- **Odd player counts:** planets still alternate, so one side has an extra player. The smaller side gets a **scarce world** bonus: its rare mines produce ×(bigger side ÷ smaller side), e.g. ×1.5 with 3 Ferrous and 2 Glacial. In bot sims this took a 5-player match from Ferrous at 59% of Glacial's net worth to 104%. With 3 players the lone player still does better (77%), so 4–6 players remains the target.
+- **Grand Launch:** the last 90 s of every match. Rockets and starships sell for ×1.5, and factories count at their full price in net worth (50% before that), so buying late never lowers your score. A countdown starts 30 s before, and the header flashes while it's live.
+- **Secret objectives:** each player's browser privately picks one (Fleet Admiral: most starships · Broker: most trade value · Contractor: most contract deliveries · Saboteur: most attacks landed · Collector: most auctions won · Tycoon: most valuable factory). Only you can see yours (header, gold). At the end everyone's stats are revealed: #1 among all players in your objective's stat earns 10% of the lobby's average net worth, #2 earns 4%. Two players can draw the same objective.
+- **Save and resume:** your factory is saved in your browser every 3 s. After a refresh or crash, the lobby shows **Resume match CODE as NAME**; if you closed the tab, the same button takes back your seat. Saves are deleted when the match ends.
+- Highest net worth when the clock hits zero wins.
+
+## Fairness and integrity
+- **Background tabs:** each factory runs on the shared match clock. A tab that was in the background (switching to Discord, say) catches up on every second it missed as soon as it runs again, so switching tabs costs nothing.
+- **Host backup:** contracts and auctions are run by the host's browser, which writes a heartbeat. If it goes quiet for 10 s (closed or throttled), the next player in join order takes over automatically.
+- **Console cheating:** with Firebase set up, the game runs as a JavaScript module, so typing things like `S.cash=1e9` in the console does nothing. In local test mode the internals are exposed on purpose for automated tests.
+- **Limit:** each player's browser still computes and reports its own economy. Someone determined, using the browser debugger, could still cheat. Fully preventing that needs a game server (Firebase Cloud Functions, which require the paid plan). For a friends' game this level is reasonable.
+
+## Look
+The retro arcade skin is self-contained: the pixel sprites are drawn in code (`SPRITES` + `PAL` near the bottom of the script), and the colours are CSS variables at the top of the stylesheet. The fonts, Press Start 2P and VT323 (both SIL Open Font License 1.1), are embedded, so the game works offline.
+
+## Notes
+- Each player's factory runs in their own browser; Firebase only carries room info, offers, deliveries, the feed and leaderboard snapshots (every 2s), so a match stays well within the free plan.
+- Contracts and auctions need the host to stay in the game, and they don't appear in solo practice.
+- In solo practice, the foreign rare can be bought from the Exchange for $25 each.
+
+## Balance (v3, from bot simulations of 4- and 6-player matches)
+- Starships use only the other world's rare. Without this, whoever built Starship Yards first used up their own rare and stopped selling, and the other world starved. With it, the two worlds end within about 10% of each other.
+- Rare deposits are capped (3 mines, level 3) and starships skip the Spaceport bonus. Without these limits, trading players ended 2.5–3.7× ahead of a world without trading.
+- At $325 per starship, trading players end about 1.7× ahead of a world without trading. A player who refuses to trade ends at about 60–72% of the traders, so trading is strongly rewarded without making it impossible to compete otherwise.
+- The level cap is 7 (was 6). Bots run out of worthwhile purchases around minute 13–16, so 15 minutes is the default length. The contracts, auctions and sabotage in later phases will give players more to spend on late in the match.
+- Limits: bots trade at a fixed $20 per rare, while real players negotiate prices. Bots also plan only one move ahead, so they tend to adopt starships all at once or not at all.
+
+
+## Grand Launch (v5)
+Before the Grand Launch, sensible play stopped investing about 2–3 minutes before the end, because machines only counted at 50%. With it, bots made about 10 purchases each in the last 3 minutes instead of about 1, while the final spread (first/median ≈ 1.2) and the comeback rate stayed the same. A longer, stronger window (120 s at ×2) made no meaningful difference. Settings: `LAUNCH_SECS`, `LAUNCH_MULT`.
+
+## World traits (v5)
+Trait values were set with bot simulations at roughly +7–15% each; the simulator can't resolve differences under about ±10%, so watch for a trait that wins too often. Edit them in `TRAITS`, `DEPOSITS` and `info()`.
+
+## Balance v4 (full-match bot simulations: contracts, auctions and sabotage)
+10 seeded 15-minute matches each with 4 and 6 bots, compared with an economy-only baseline. The scripts are in `sim/` (`node sim/full.js '{"players":6}'`).
+
+| Problem found | Fix | Result |
+| --- | --- | --- |
+| Only ~35% of contracts filled: plates, fuel and rockets get used by players' own Rocket and Starship Yards, so contracts for them couldn't be met | Value-target contracts that accept whatever is spare at that stage; size 60 s of lobby income | 80–85% filled; failures still happen |
+| ~70% of auctions unsold: opening bids scaled with the whole lobby's income | Opening bid uses the average player's income × 14 | ~82% sold |
+| Auction snowball: the eventual winner took ~45% of auctions | Last winner sits out the next auction | Winner takes ~20–25%, a fair share |
+| Sabotage widened the gap (first/last 1.27 → 1.71): trailing attackers paid ~7% of the leader's net worth for small damage | Prices cut to about a fifth | Gap between first and median narrows vs no sabotage; ~70% of attacks hit the leader; lobby spends ~1.5% of net worth on it |
+
+Final numbers: first/median 1.18–1.19, and the minute-8 leader was overtaken in 5/10 (4 players) and 8/10 (6 players) matches.
+Limits: the bots all use one strategy and bid from rough value estimates, and they can't model negotiation or grudges, so real players' skill differences will spread results further.
+
+## Contract tuning (Phase 3)
+All the knobs are at the top of the script: `CT_FIRST`, `CT_EVERY`, `CT_DUR`, `CT_SIZE`, `CT_REWARD`, `CT_REFUND`, `CT_PENALTY`, `CT_PEN_SECS`.
+
+## Auction tuning (Phase 4)
+`AU_OPEN_MULT`, `AU_FIRST`, `AU_EVERY`, `AU_LIVE`, `AU_SEALED`, `AU_SNIPE`, `AU_MIN_RAISE`, `AU_SEALED_CHANCE`, and each prize's opening-bid factor `f` in `LOTS`.
+The 3 s anti-snipe window is tight over the internet; raise `AU_SNIPE` to 4–5 if late bids feel unfair.
+
+## Sabotage tuning (Phase 5)
+`SAB_OPEN`, `SAB_IMMUNE`, `BLOCK_DUR`, `LINE_DUR`, `HEIST`, `EMBARGO`, `FIREWALL_F`, `REVEAL_F`, and each attack's price factor `f` in `SABS`.
