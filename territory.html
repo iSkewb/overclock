@@ -51,6 +51,10 @@ header b{color:var(--yellow);font-size:12px}
 .c.gb{outline:2px dashed var(--red);outline-offset:-2px;background:#300606}
 .c.sel{outline:2px solid var(--yellow);outline-offset:-2px}
 .c.hit{animation:hit .8s steps(2) 3}@keyframes hit{50%{background:var(--red)}}
+.c.blk{animation:blk .8s steps(2) 3}@keyframes blk{50%{background:var(--cyan)}}
+.c.rich{background:#3a2c00}.c.met{outline:2px dashed var(--yellow);outline-offset:-2px;animation:met 1s steps(2) infinite}@keyframes met{50%{outline-color:transparent}}
+.c.met img.px{opacity:.5}.c.off{opacity:.5}
+#ev{border-color:var(--yellow)}
 #chips{display:flex;gap:4px;flex-wrap:wrap;justify-content:center;margin:4px 0}
 .chip{border:2px solid var(--pc);padding:2px 6px;font-size:17px;display:flex;gap:4px;align-items:center}
 .chip i{display:inline-block;width:10px;height:10px;background:var(--pc)}
@@ -78,7 +82,8 @@ header b{color:var(--yellow);font-size:12px}
     <div><img class="px" data-spr="mine"> Drills sit <b>on ore</b> <img class="px" data-spr="ore">. Crystal Mines sit on crystal <img class="px" data-spr="crystal">.</div>
     <div><img class="px" data-spr="smelter"> Foundry next to a Drill → <img class="px" data-spr="asm"> Rocket Yard next to a Foundry.</div>
     <div><img class="px" data-spr="pylon"> Wall off space and nobody can reach it. Block rivals with cheap Pylons.</div>
-    <div><img class="px" data-spr="target"> Strike a rival machine to blow a hole in their wall.</div>
+    <div><img class="px" data-spr="target"> Strike a rival machine to blow a hole in their wall. <img class="px" data-spr="firewall"> Shields block one strike.</div>
+    <div><img class="px" data-spr="core"> Meteors drop rich ore between players. <img class="px" data-spr="fusion"> Bid on Fusion Reactors.</div>
     <div><img class="px" data-spr="cash"> Richest when time runs out wins.</div>
   </div>
   <div id="modeNote" class="box help" style="display:none"></div>
@@ -112,6 +117,7 @@ header b{color:var(--yellow);font-size:12px}
     <div id="side">
       <div id="chips"></div>
       <div id="shop"></div>
+      <div id="ev" class="box" style="display:none"></div>
       <div id="panel" class="box"></div>
       <div id="feed" class="box"></div>
     </div>
@@ -143,6 +149,11 @@ const JUMPS = 2, JUMP_MULT = 2;               // a jump ignores the touch rule, 
 const STRIKE_BASE = 40, STRIKE_VALUE = 0.4, STRIKE_CD = 40, STRIKE_REFUND = 0.5; // strike = 40 + 40% of the target's value; owner gets 50% of its base cost back
 const SCRAP_REFUND = 0.25, KEEP = 10;
 const SOLAR = 0.3, EXTRA = 0.5;
+const SHIELD_CD = 60;                        // a Shield Generator blocks one strike on itself or a touching machine, then recharges 60 s
+const CREW_CD = 2, PREVIEW = 15;             // one build every 2 s for everyone; 15 s to study the map before the clock starts
+const FUSION = 0.6, RICH_X = 3;              // Fusion Reactor +60% to touching producers; a Drill on a meteor's rich ore makes x3
+const AU_FIRST = 150, AU_EVERY = 180, AU_LEN = 20, AU_SNIPE = 5; // live auction for a Fusion Reactor
+const MET_FIRST = 75, MET_EVERY = 180, MET_WARN = 30;           // a meteor is announced 30 s before it lands in contested space
 const PRICE = {ore:1, plate:5, crystal:12, rocket:40};
 const T = {
   hq:     {n:'Headquarters', s:'hq',      c:0,   d:'Your base. Earns $3/s.'},
@@ -152,8 +163,10 @@ const T = {
   foundry:{n:'Foundry',      s:'smelter', c:120, g:1.5,  inp:'ore', out:'plate', r:0.5, need:'drill', d:'Touch a Drill. 2 ore → plate ($5). +50% per extra Drill.'},
   yard:   {n:'Rocket Yard',  s:'asm',     c:400, g:1.5,  inp:'plate', out:'rocket', r:0.2, need:'foundry', d:'Touch a Foundry. 2 plates → rocket ($40). +50% per extra Foundry.'},
   solar:  {n:'Solar Array',  s:'gen',     c:80,  g:1.5,  d:'+30% to every touching Drill, Mine, Foundry, Yard.'},
+  shield: {n:'Shield', s:'firewall', c:150, g:1.5, d:'Blocks one strike on itself or a touching machine, then recharges 60 s.'},
+  fusion: {n:'Fusion Reactor', s:'fusion',  c:0, d:'Auction prize. +60% to every touching Drill, Mine, Foundry, Yard.'},
 };
-const SHOP = ['pylon','drill','foundry','yard','cmine','solar'];
+const SHOP = ['pylon','drill','foundry','yard','cmine','solar','shield'];
 const SHAPES = {hq:[[0,0],[0,1],[1,0],[1,1]], foundry:[[0,0],[0,1]], yard:[[0,0],[1,0],[1,1]]};
 const COLORS = ['#39ff14','#00e5ff','#ffd400','#ff40c0','#ff8a00','#a040ff'];
 const PRODUCERS = ['drill','cmine','foundry','yard'];
@@ -241,7 +254,10 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const gameT=()=>room&&room.startAt?Math.max(0,(now()-room.startAt)/1000*SPEED):0;
 const fmt=x=>x>=1e6?(x/1e6).toFixed(2)+'M':x>=1e4?(x/1e3).toFixed(1)+'k':Math.floor(x).toString();
 const mmss=s=>{ s=Math.max(0,Math.ceil(s)); return (s/60|0)+':'+String(s%60).padStart(2,'0'); };
-const newEcon=()=>({cash:START_CASH, st:{ore:0,plate:0,crystal:0,rocket:0}, spent:0, jumps:JUMPS, cd:0, inc:0});
+const newEcon=()=>({cash:START_CASH, st:{ore:0,plate:0,crystal:0,rocket:0}, spent:0, jumps:JUMPS, cd:0, inc:0, tok:0, crew:0});
+const dep=i=>(room&&room.extra&&room.extra['c'+i])||MAP[i]; // map deposit, including rich ore left by meteors
+const metCell=()=>room&&room.met&&!room.met.landed?room.met.c:-1;
+const okDep=(t,i)=>T[t].dep==='ore'?(dep(i)==='ore'||dep(i)==='rich'):dep(i)===T[t].dep;
 let mode={t:null,rot:0,at:-1,jump:false}, sel=null;
 
 // ---- grid helpers (all take the grid object so transactions can check the fresh copy) ----
@@ -252,27 +268,27 @@ function cellsAt(t,rot,at){ const sh=ROTS[t][rot%ROTS[t].length], r0=at/N|0, c0=
 function touchesOwn(g,occ,uid,cells){ return cells.some(i=>nb4(i).some(j=>occ[j]&&g[occ[j]].o===uid)); }
 function legal(g,occ,uid,t,cells,jump){
   if(!cells) return 'edge';
-  for(const i of cells){ if(occ[i]) return 'taken'; if(MAP[i]==='rock') return 'rock'; }
-  if(T[t].dep&&!cells.every(i=>MAP[i]===T[t].dep)) return T[t].dep;
+  for(const i of cells){ if(occ[i]) return 'taken'; if(MAP[i]==='rock') return 'rock'; if(i===metCell()) return 'meteor'; }
+  if(T[t].dep&&!cells.every(i=>okDep(t,i))) return T[t].dep;
   if(!jump&&!touchesOwn(g,occ,uid,cells)) return 'reach';
   return null; }
 function machNb(g,occ,k){ const m=g[k], s=new Set(); for(const i of m.c) for(const j of nb4(i)) if(occ[j]&&occ[j]!==k) s.add(occ[j]); return [...s]; }
 const countOwn=(uid,t)=>Object.values(G).filter(m=>m.o===uid&&m.t===t).length;
-const buildCost=(uid,t)=>Math.round(T[t].c*Math.pow(T[t].g||1,countOwn(uid,t)));
+const buildCost=(uid,t)=>t==='fusion'?0:Math.round(T[t].c*Math.pow(T[t].g||1,countOwn(uid,t)));
 const upCost=m=>Math.round(T[m.t].c*Math.pow(UP_COST,m.lv));
 const mValue=m=>T[m.t].c*Math.pow(LV_MULT,m.lv-1);
 const strikeCost=m=>Math.round(STRIKE_BASE+STRIKE_VALUE*mValue(m));
-const canUp=m=>m.t!=='hq'&&m.t!=='pylon'&&m.lv<MAXLV;
+const canUp=m=>!['hq','pylon','shield','fusion'].includes(m.t)&&m.lv<MAXLV;
 
 // ============ ECONOMY ============
 // Each browser runs its own factory from the shared grid; the host also runs the bots'.
 function econStep(uid,e,dt){
   const occ=OCC, ms=Object.entries(G).filter(([k,m])=>m.o===uid);
   const info={}; let earned=0;
-  const boost=k=>1+SOLAR*machNb(G,occ,k).filter(j=>G[j].o===uid&&G[j].t==='solar').length;
+  const boost=k=>{ const nb=machNb(G,occ,k).filter(j=>G[j].o===uid); return 1+SOLAR*nb.filter(j=>G[j].t==='solar').length+FUSION*nb.filter(j=>G[j].t==='fusion').length; };
   const lvm=m=>Math.pow(LV_MULT,m.lv-1);
   for(const [k,m] of ms){ if(m.t==='hq'){ earned+=HQ_INCOME*dt; }
-    if(T[m.t].dep){ const amt=T[m.t].r*lvm(m)*boost(k); e.st[T[m.t].out]+=amt*dt; info[k]={rate:amt,ok:true}; } }
+    if(T[m.t].dep){ const amt=T[m.t].r*lvm(m)*boost(k)*(dep(m.c[0])==='rich'?RICH_X:1); e.st[T[m.t].out]+=amt*dt; info[k]={rate:amt,ok:true}; } }
   for(const t of ['foundry','yard']) for(const [k,m] of ms) if(m.t===t){
     const sup=machNb(G,occ,k).filter(j=>G[j].o===uid&&G[j].t===T[t].need).length;
     if(!sup){ info[k]={rate:0,ok:false}; continue; }
@@ -293,12 +309,15 @@ const feed=m=>NET.push(rp('feed'),{m,t:now()});
 const nameOf=uid=>(room.players&&room.players[uid]&&room.players[uid].name)||'?';
 async function build(uid,e,t,cells,jump){
   const cost=buildCost(uid,t)*(jump?JUMP_MULT:1);
+  if(now()<room.startAt) return 'wait';
+  if(t==='fusion'&&!(e.tok>0)) return 'cash';
   if(e.cash<cost||(jump&&e.jumps<=0)) return 'cash';
+  if(e.crew>gameT()) return 'crew';
   let why=null;
   const res=await NET.tx(rp('grid'),g=>{ if(!g) return; const occ=occOf(g); why=legal(g,occ,uid,t,cells,jump); if(why) return;
     g['a'+Math.min(...cells)]={o:uid,t,lv:1,c:cells}; return g; });
   if(!res.committed) return why||'busy';
-  e.cash-=cost; e.spent+=cost; if(jump) e.jumps--; return null;
+  e.cash-=cost; e.spent+=cost; if(jump) e.jumps--; if(t==='fusion') e.tok--; e.crew=gameT()+CREW_CD; return null;
 }
 async function upgrade(uid,e,k){
   const m=G[k]; if(!m||m.o!==uid||!canUp(m)) return; const cost=upCost(m); if(e.cash<cost) return 'cash';
@@ -311,31 +330,37 @@ async function scrap(uid,e,k){
 async function strike(uid,e,k){
   const m=G[k]; if(!m||m.o===uid||m.t==='hq') return; const cost=strikeCost(m), t=gameT();
   if(e.cash<cost) return 'cash'; if(e.cd>t) return 'cd';
-  let victim=null;
-  const res=await NET.tx(rp('grid/'+k),cur=>{ if(!cur||cur.o===uid||cur.t==='hq') return; victim=cur; return null; });
+  let victim=null, blocked=false;
+  const res=await NET.tx(rp('grid'),g=>{ if(!g) return; const cur=g[k]; victim=null; blocked=false; if(!cur||cur.o===uid||cur.t==='hq') return;
+    const occ=occOf(g), sh=[k,...machNb(g,occ,k)].find(j=>g[j].o===cur.o&&g[j].t==='shield'&&!(g[j].rdy>t));
+    victim=cur; if(sh){ g[sh].rdy=t+SHIELD_CD; blocked=true; } else delete g[k]; return g; });
   if(!res.committed||!victim) return 'gone';
   e.cash-=cost; e.cd=t+STRIKE_CD;
+  if(blocked){ feed(`${nameOf(victim.o)}'s shield blocked ${nameOf(uid)}'s strike`); NET.set(rp('hits/'+victim.c[0]),-now()); return 'shield'; }
   NET.push(rp('inbox/'+victim.o),{refund:Math.round(T[victim.t].c*STRIKE_REFUND),lost:mValue(victim),by:uid,t:victim.t,at:victim.c});
   feed(`${nameOf(uid)} struck ${nameOf(victim.o)}'s ${T[victim.t].n}`);
   NET.set(rp('hits/'+victim.c[0]),now());
   return null; }
 const seenInbox=new Set();
 function takeInbox(uid,e,box){ for(const [key,v] of Object.entries(box||{})){ if(seenInbox.has(key)) continue; seenInbox.add(key);
-  e.cash+=v.refund||0; e.spent=Math.max(0,e.spent-(v.lost||0));
-  if(uid===ME) toast(`${nameOf(v.by)} blew up your ${T[v.t].n}. +$${v.refund} to rebuild.`);
+  if(v.won){ const pay=Math.min(e.cash,v.pay||0); e.cash-=pay; e.spent+=pay; e.tok=(e.tok||0)+1; if(uid===ME){ toast('You won the Fusion Reactor! Place it from the shop.'); renderShop(); } }
+  else { e.cash+=v.refund||0; e.spent=Math.max(0,e.spent-(v.lost||0));
+  if(uid===ME) toast(`${nameOf(v.by)} blew up your ${T[v.t].n}. +$${v.refund} to rebuild.`); }
   NET.set(rp(`inbox/${uid}/${key}`),null); } }
 
 // ============ BOTS (run by the host) ============
 const BOTS={}; let lastBotThink=0;
 function frontierBFS(uid){ // nearest free deposit through empty cells, starting from cells touching our machines
   const occ=OCC, dist=Array(N*N).fill(-1), from=Array(N*N).fill(-1), q=[];
+  const mc=metCell();
   for(let i=0;i<N*N;i++) if(!occ[i]&&MAP[i]!=='rock'&&nb4(i).some(j=>occ[j]&&G[occ[j]].o===uid)){ dist[i]=0; from[i]=i; q.push(i); }
-  for(let h=0;h<q.length;h++){ const i=q[h]; if((MAP[i]==='ore'||MAP[i]==='crystal')&&dist[i]>0) return {target:i,step:from[i],d:dist[i]};
+  for(let h=0;h<q.length;h++){ const i=q[h]; if((dep(i)==='ore'||dep(i)==='crystal'||dep(i)==='rich'||i===mc)&&dist[i]>0) return {target:i,step:from[i],d:dist[i],met:i===mc};
     for(const j of nb4(i)) if(dist[j]<0&&!occ[j]&&MAP[j]!=='rock'){ dist[j]=dist[i]+1; from[j]=from[i]; q.push(j); } }
   return null; }
 function botThink(uid){
   const e=BOTS[uid]; if(!e) return; const occ=OCC, opts=[];
-  for(const t of ['drill','cmine','foundry','yard','solar']){ let best=null;
+  const tNow=gameT(), types=['drill','cmine','foundry','yard','solar']; if(tNow>120) types.push('shield'); if(e.tok>0) types.unshift('fusion');
+  for(const t of types){ let best=null;
     for(let at=0;at<N*N;at++) for(let r=0;r<ROTS[t].length;r++){ const cells=cellsAt(t,r,at); if(!cells||legal(G,occ,uid,t,cells,false)) continue;
       const nbs=new Set(); cells.forEach(i=>nb4(i).forEach(j=>{ if(occ[j]&&G[occ[j]].o===uid) nbs.add(occ[j]); }));
       const kinds=[...nbs].map(k=>G[k].t); let s=0;
@@ -344,21 +369,63 @@ function botThink(uid){
       else if(t==='foundry'){ const d=kinds.filter(x=>x==='drill').length; s=d?7+2*d:0; }
       else if(t==='yard'){ const f=kinds.filter(x=>x==='foundry').length; s=f?6+2*f:0; }
       else if(t==='solar'){ const p=kinds.filter(x=>PRODUCERS.includes(x)).length; s=p>=2?2+p:0; }
+      else if(t==='fusion'){ s=12+2*kinds.filter(x=>PRODUCERS.includes(x)).length; }
+      else if(t==='shield'){ const v=kinds.filter(x=>x==='yard').length*2+kinds.filter(x=>x==='foundry').length; s=!kinds.includes('shield')&&v>=2?2+v:0; }
+      if(t==='drill'&&dep(cells[0])==='rich') s+=4;
       // prefer spots that leave deposits free
-      if(t!=='drill'&&t!=='cmine'&&cells.some(i=>MAP[i])) s-=3;
+      if(t!=='drill'&&t!=='cmine'&&cells.some(i=>dep(i))) s-=3;
       if(s>0&&(!best||s>best.s)) best={s,cells}; }
     if(best) opts.push({s:best.s,cost:buildCost(uid,t),go:()=>build(uid,e,t,best.cells,false)}); }
   for(const [k,m] of Object.entries(G)) if(m.o===uid&&canUp(m)&&m.t!=='solar') opts.push({s:4+(m.t==='yard'?2:m.t==='foundry'?1:0)-m.lv*0.5,cost:upCost(m),go:()=>upgrade(uid,e,k)});
   const path=frontierBFS(uid);
-  if(path&&!MAP[path.step]) opts.push({s:path.d<=4?8.5:5,cost:buildCost(uid,'pylon'),go:()=>build(uid,e,'pylon',[path.step],false)});
+  if(path&&!dep(path.step)&&path.step!==metCell()) opts.push({s:path.met?9.5:path.d<=4?8.5:5,cost:buildCost(uid,'pylon'),go:()=>build(uid,e,'pylon',[path.step],false)});
   opts.sort((a,b)=>b.s-a.s);
   for(const o of opts){ if(o.cost<=e.cash){ o.go(); break; } if(o.cost<=e.cash+Math.max(5,e.inc)*25) break; }
+  // bid on the auction when the reactor is cheap for us
+  const t=gameT(), a=room.auc;
+  if(a&&!a.done&&t<a.ends&&a.who!==uid&&Math.random()<0.5){ const nx=nextBid(a); if(nx<=Math.min(e.cash*0.7,Math.max(150,e.inc*40))) bid(uid,e,nx); }
   // occasional strike on the leader's machine that touches us
-  const t=gameT();
   if(t>90&&e.cd<=t&&Math.random()<0.2){ const lead=Object.entries(room.players||{}).filter(([id])=>id!==uid).sort((a,b)=>(b[1].nw||0)-(a[1].nw||0))[0];
     if(lead){ const cand=Object.entries(G).filter(([k,m])=>m.o===lead[0]&&m.t!=='hq'&&machNb(G,occ,k).some(j=>G[j].o===uid)).sort((a,b)=>mValue(b[1])-mValue(a[1]));
       if(cand.length&&e.cash>strikeCost(cand[0][1])*3) strike(uid,e,cand[0][0]); } }
 }
+
+// ============ EVENTS (host) ============
+const nextBid=a=>a.bid?Math.ceil(a.bid*1.1):a.open;
+async function bid(uid,e,amt){ const t=gameT(); if(e.cash<amt) return 'cash';
+  const res=await NET.tx(rp('auc'),a=>{ if(!a||a.done||t>=a.ends||amt<nextBid(a)) return; a.bid=amt; a.who=uid; a.ends=Math.max(a.ends,t+AU_SNIPE); return a; });
+  return res.committed?null:'late'; }
+function pickMeteor(){ // the empty cell most evenly contested between the two closest players
+  const ids=Object.keys(room.players||{}), D=ids.map(uid=>{ const d=Array(N*N).fill(Infinity), q=[];
+    for(let i=0;i<N*N;i++) if(OCC[i]&&G[OCC[i]].o===uid){ d[i]=0; q.push(i); }
+    for(let h=0;h<q.length;h++){ const i=q[h]; for(const j of nb4(i)) if(d[j]===Infinity&&!OCC[j]&&MAP[j]!=='rock'){ d[j]=d[i]+1; q.push(j); } }
+    return d; });
+  let best=[], bs=Infinity;
+  for(let i=0;i<N*N;i++){ if(OCC[i]||dep(i)||MAP[i]==='rock') continue; const ds=D.map(d=>d[i]).sort((a,b)=>a-b);
+    if(ds.length<2||ds[1]===Infinity||ds[0]<2) continue; const sc=(ds[1]-ds[0])*10+ds[0];
+    if(sc<bs){ bs=sc; best=[i]; } else if(sc===bs) best.push(i); }
+  return best.length?best[Math.random()*best.length|0]:-1; }
+let evBusy=0;
+function hostEvents(t){
+  if(performance.now()<evBusy) return; const a=room.auc, m=room.met;
+  const lobbyInc=Object.values(room.players||{}).reduce((s,p)=>s+(p.inc||0),0)/Math.max(1,Object.keys(room.players||{}).length);
+  if((!a&&t>=AU_FIRST)||(a&&a.done&&t>=a.next)){ evBusy=performance.now()+1500;
+    NET.set(rp('auc'),{item:'fusion',open:Math.max(60,Math.round(lobbyInc*15/10)*10),bid:0,who:'',ends:t+AU_LEN,next:t+AU_EVERY,done:false}); feed('Auction: a Fusion Reactor is up for bids!'); return; }
+  if(a&&!a.done&&t>=a.ends){ evBusy=performance.now()+1500; NET.update(rp('auc'),{done:true});
+    if(a.who){ NET.push(rp('inbox/'+a.who),{won:a.item,pay:a.bid}); feed(`${nameOf(a.who)} won the Fusion Reactor for $${a.bid}`); } else feed('No bids: the Fusion Reactor was withdrawn'); return; }
+  if((!m&&t>=MET_FIRST-MET_WARN)||(m&&m.landed&&t>=m.next)){ const c=pickMeteor(); if(c<0) return; evBusy=performance.now()+1500;
+    NET.set(rp('met'),{c,at:t+MET_WARN,next:t+MET_WARN+MET_EVERY,landed:false}); feed('A meteor is incoming. It leaves rich ore where it lands.'); return; }
+  if(m&&!m.landed&&t>=m.at){ evBusy=performance.now()+1500; NET.set(rp('extra/c'+m.c),'rich'); NET.update(rp('met'),{landed:true}); feed('The meteor landed: rich ore (x3 for a Drill)!'); }
+}
+function renderEvents(){ const t=gameT(), a=room.auc, m=room.met; let h='';
+  if(m&&!m.landed) h+=`<div class="row">${spr('core')} <b class="yel">Meteor</b> lands in ${Math.ceil(m.at-t)}s <span class="help">rich ore, x3 Drill</span></div>`;
+  if(a&&!a.done&&t<a.ends){ const nx=nextBid(a), lead=a.who===ME;
+    h+=`<div class="row" style="margin-top:4px">${spr('fusion')} <b>Fusion Reactor</b> <span class="yel">${Math.ceil(a.ends-t)}s</span></div>
+      <div class="row" style="margin-top:4px">${a.who?`<span style="color:${colOf(a.who)}">${esc(nameOf(a.who))}</span> $${fmt(a.bid)}`:`<span class="help">opens at $${fmt(a.open)}</span>`}
+      ${lead?'<span class="pos">you lead</span>':`<button data-act="bid" class="on" ${E.cash<nx?'disabled':''}>Bid $${fmt(nx)}</button>`}</div>`; }
+  else if(a&&!a.done) h+='<div class="help">Auction closing…</div>';
+  else if(t>0) { const nxA=a?a.next:AU_FIRST; if(nxA>t) h+=`<div class="help">${spr('fusion')} next auction in ${mmss(nxA-t)}</div>`; }
+  $('ev').style.display=h?'block':'none'; if($('ev').innerHTML!==h) $('ev').innerHTML=h; }
 
 // ============ LOBBY ============
 function lobbyErr(m){ $('lobbyErr').textContent=m; }
@@ -399,7 +466,7 @@ function rmBot(){ const b=Object.entries(room.players||{}).filter(([id,p])=>p.bo
 function startMatch(){
   if(!room||room.host!==ME) return;
   const ids=Object.keys(room.players).sort(()=>Math.random()-0.5), n=sizeFor(ids.length), slots=spawnSlots(n,ids.length), seed=1+Math.floor(Math.random()*2e9);
-  const up={state:'play',startAt:now()+3000,len:+$('lenSel').value,size:n,seed,grid:{}};
+  const up={state:'play',startAt:now()+PREVIEW*1000,len:+$('lenSel').value,size:n,seed,grid:{}};
   N=n; MAP=makeMap(seed,n,slots);
   ids.forEach((id,k)=>{ const [r,c]=slots[k], cells=SHAPES.hq.map(([a,b])=>(r+a)*n+c+b);
     up.grid['a'+cells[0]]={o:id,t:'hq',lv:1,c:cells}; up[`players/${id}/slot`]=k; up[`players/${id}/col`]=k; });
@@ -432,7 +499,8 @@ function ghostCells(){ if(!mode.t||mode.at<0) return null; return cellsAt(mode.t
 function renderGrid(){
   const gc=ghostCells(), gbad=gc?!!legal(G,OCC,ME,mode.t,gc,mode.jump):false, gs=new Set(gc||[]);
   const selC=new Set(sel&&G[sel]?G[sel].c:[]);
-  const sig=JSON.stringify([G,[...gs],gbad,sel,Object.keys(HITS).length,Object.entries(INFO).map(([k,v])=>v.ok?1:0),mode.t,N]);
+  const tg=gameT(), shOn=Object.values(G).filter(m=>m.t==='shield').map(m=>m.rdy>tg?0:1);
+  const sig=JSON.stringify([G,[...gs],gbad,sel,Object.keys(HITS).length,Object.entries(INFO).map(([k,v])=>v.ok?1:0),mode.t,N,room.extra,metCell(),shOn]);
   if(sig===gridSig) return; gridSig=sig;
   let h=''; const t0=now();
   for(let i=0;i<N*N;i++){ const k=OCC[i], m=k&&G[k]; let cls='c', st='', inner='';
@@ -440,8 +508,10 @@ function renderGrid(){
       const same=j=>OCC[j]===k, r=i/N|0, c=i%N;
       st+=`border-top-color:${r>0&&same(i-N)?'transparent':colOf(m.o)};border-bottom-color:${r<N-1&&same(i+N)?'transparent':colOf(m.o)};border-left-color:${c>0&&same(i-1)?'transparent':colOf(m.o)};border-right-color:${c<N-1&&same(i+1)?'transparent':colOf(m.o)};`;
       if(i===m.c[0]){ inner=spr(T[m.t].s); if(m.lv>1) inner+=`<span class="lv">${m.lv}</span>`; if(INFO[k]&&!INFO[k].ok) inner+='<span class="bad">!</span>'; }
-      if(HITS[i]&&t0-HITS[i]<3000) cls+=' hit'; }
-    else { if(MAP[i]==='rock') cls+=' rock'; else if(MAP[i]){ cls+=' dep '+MAP[i]; inner=spr(MAP[i]); }
+      if(m.t==='shield'&&m.rdy>tg) cls+=' off';
+      if(HITS[i]&&t0-HITS[i]<3000) cls+=' hit'; if(HITS[i]<0&&t0+HITS[i]<3000) cls+=' blk'; }
+    else { if(MAP[i]==='rock') cls+=' rock'; else if(dep(i)){ cls+=' dep '+dep(i); inner=spr(dep(i)==='rich'?'core':dep(i)); }
+      if(i===metCell()){ cls+=' met'; inner=spr('core'); }
       if(MAP[i]!=='rock'&&nb4(i).some(j=>OCC[j]&&G[OCC[j]].o===ME)) cls+=' fr';
       if(HITS[i]&&t0-HITS[i]<3000) cls+=' hit'; }
     if(gs.has(i)) cls+=gbad?' gb':' g';
@@ -449,12 +519,12 @@ function renderGrid(){
     h+=`<div class="${cls}" style="${st}" data-i="${i}">${inner}</div>`; }
   $('grid').innerHTML=h;
 }
-function renderShop(){ $('shop').innerHTML=SHOP.map(t=>`<button data-t="${t}" class="${mode.t===t?'on':''}">${spr(T[t].s)}${T[t].n.split(' ').pop()}<b>$${fmt(buildCost(ME,t)*(mode.jump&&mode.t===t?JUMP_MULT:1))}</b></button>`).join(''); }
+function renderShop(){ const list=E&&E.tok>0?[...SHOP,'fusion']:SHOP; $('shop').innerHTML=list.map(t=>`<button data-t="${t}" class="${mode.t===t?'on':''}">${spr(T[t].s)}${T[t].n.split(' ').pop()}<b>${t==='fusion'?'×'+E.tok:'$'+fmt(buildCost(ME,t)*(mode.jump&&mode.t===t?JUMP_MULT:1))}</b></button>`).join(''); }
 let panelSig='';
 function setPanel(){
   let h='';
   if(mode.t){ const gc=ghostCells(), why=gc?legal(G,OCC,ME,mode.t,gc,mode.jump):null;
-    const msg={reach:'Must touch your machines',taken:'Taken',rock:'Asteroid',edge:'Off the map',ore:'Needs an ore cell',crystal:'Needs a crystal cell'}[why]||'';
+    const msg={reach:'Must touch your machines',taken:'Taken',rock:'Asteroid',edge:'Off the map',ore:'Needs an ore cell',crystal:'Needs a crystal cell',meteor:'Meteor incoming'}[why]||'';
     h=`<div class="row">${spr(T[mode.t].s)} <b>${T[mode.t].n}</b> <span class="help">${T[mode.t].d}</span></div>
       <div class="row" style="margin-top:6px">${ROTS[mode.t].length>1?'<button data-act="rot">⟳ Rotate</button>':''}
       <button data-act="jump" class="${mode.jump?'on':''}" ${E.jumps<=0?'disabled':''}>Jump ×${E.jumps}</button>
@@ -463,7 +533,7 @@ function setPanel(){
   else if(sel&&G[sel]){ const m=G[sel], mine=m.o===ME, inf=INFO[sel];
     if(mine){ const rate=inf?inf.rate:0;
       h=`<div class="row">${spr(T[m.t].s)} <b>${T[m.t].n}</b> <span class="yel">Lv ${m.lv}</span>
-        ${T[m.t].out?` <span>${spr(T[m.t].out)} ${rate.toFixed(2)}/s</span>`:''}${inf&&!inf.ok?` <span class="neg">needs a ${T[T[m.t].need].n}</span>`:''}${inf&&inf.starved?' <span class="neg">short of input</span>':''}</div>
+        ${T[m.t].out?` <span>${spr(T[m.t].out)} ${rate.toFixed(2)}/s</span>`:''}${m.t==='shield'?(m.rdy>gameT()?` <span class="neg">recharging ${Math.ceil(m.rdy-gameT())}s</span>`:' <span class="cy">charged</span>'):''}${inf&&!inf.ok?` <span class="neg">needs a ${T[T[m.t].need].n}</span>`:''}${inf&&inf.starved?' <span class="neg">short of input</span>':''}</div>
         <div class="row" style="margin-top:6px">${canUp(m)?`<button data-act="up" class="on" ${E.cash<upCost(m)?'disabled':''}>Upgrade $${fmt(upCost(m))}</button>`:''}
         ${m.t!=='hq'?`<button data-act="scrap">Scrap +$${Math.round(T[m.t].c*SCRAP_REFUND)}</button>`:''}<button data-act="cancel">✕</button></div>`; }
     else { const t=gameT(), cd=E.cd>t;
@@ -497,8 +567,8 @@ function tapCell(i){
 }
 async function place(){ const gc=ghostCells(); if(!gc) return; const t=mode.t, jump=mode.jump;
   const why=await build(ME,E,t,gc,jump);
-  if(why==='cash') toast('Not enough cash'); else if(why) toast({reach:'Must touch your machines',taken:'Someone got there first'}[why]||'Can\'t build there');
-  else { mode.at=-1; mode.jump=false; saveEcon(); }
+  if(why==='cash') toast('Not enough cash'); else if(why==='crew') toast('Build crew busy, one build every 2 s'); else if(why==='wait') toast('Study the map: building opens when the clock starts'); else if(why) toast({reach:'Must touch your machines',taken:'Someone got there first',meteor:'Meteor incoming: wait for it to land'}[why]||'Can\'t build there');
+  else { mode.at=-1; mode.jump=false; if(t==='fusion'&&!(E.tok>0)) mode={t:null,rot:0,at:-1,jump:false}; saveEcon(); }
   renderShop(); }
 document.addEventListener('click',e=>{
   const c=e.target.closest('.c'); if(c){ tapCell(+c.dataset.i); gridSig=''; return; }
@@ -511,28 +581,30 @@ document.addEventListener('click',e=>{
   else if(a==='cancel'){ mode={t:null,rot:0,at:-1,jump:false}; sel=null; renderShop(); }
   else if(a==='up'&&sel) upgrade(ME,E,sel).then(()=>{ saveEcon(); renderShop(); });
   else if(a==='scrap'&&sel){ scrap(ME,E,sel).then(saveEcon); sel=null; }
-  else if(a==='strike'&&sel){ strike(ME,E,sel).then(w=>{ if(w==='cash') toast('Not enough cash'); else if(w==='cd') toast('Strike not ready'); saveEcon(); }); sel=null; }
+  else if(a==='strike'&&sel){ strike(ME,E,sel).then(w=>{ if(w==='cash') toast('Not enough cash'); else if(w==='cd') toast('Strike not ready'); else if(w==='shield') toast('Blocked by a shield!'); saveEcon(); }); sel=null; }
+  else if(a==='bid'&&room.auc){ bid(ME,E,nextBid(room.auc)).then(w=>{ if(w==='cash') toast('Not enough cash'); else if(w) toast('Outbid, try again'); }); }
   else if(a==='home'){ try{ localStorage.removeItem('oct_last'); }catch(e){} location.href=location.pathname+(FORCE_LOCAL?'?local':''); }
   gridSig='';
 });
 document.addEventListener('keydown',e=>{ if(e.key==='r'&&mode.t){ mode.rot=(mode.rot+1)%ROTS[mode.t].length; gridSig=''; } if(e.key==='Escape'){ mode={t:null,rot:0,at:-1,jump:false}; sel=null; renderShop(); gridSig=''; } });
 
 // ---- loop ----
-const saveEcon=()=>E&&NET.set(rp('econ/'+ME),{cash:E.cash,st:E.st,spent:E.spent,jumps:E.jumps,cd:E.cd});
+const saveEcon=()=>E&&NET.set(rp('econ/'+ME),{cash:E.cash,st:E.st,spent:E.spent,jumps:E.jumps,cd:E.cd,tok:E.tok||0});
 let lastReal=performance.now(), lastPub=0, lastShop=0, ended=false;
 setInterval(()=>{
   if(!E||!room||room.state==='lobby') return;
   const real=performance.now(), dt=Math.min(2,(real-lastReal)/1000)*SPEED; lastReal=real;
   const t=gameT(); OCC=occOf(G);
-  if(now()<room.startAt){ $('time').textContent='GET READY'; renderGrid(); return; }
+  if(now()<room.startAt){ $('time').textContent='STARTS IN '+Math.ceil((room.startAt-now())/1000); renderGrid(); setPanel(); return; }
   if(t>=room.len){ if(!ended) endGame(); return; }
   INFO=econStep(ME,E,dt);
   if(room.host===ME){ for(const id in BOTS) econStep(id,BOTS[id],dt);
-    if(t-lastBotThink>=1.5){ lastBotThink=t; for(const id in BOTS) botThink(id); } }
+    if(t-lastBotThink>=1.5){ lastBotThink=t; for(const id in BOTS) botThink(id); }
+    hostEvents(t); }
   if(real-lastPub>2000){ lastPub=real; NET.update(rp('players/'+ME),{nw:Math.round(netWorth(E)),inc:Math.round(E.inc)}); saveEcon();
     if(room.host===ME) for(const id in BOTS){ NET.update(rp('players/'+id),{nw:Math.round(netWorth(BOTS[id])),inc:Math.round(BOTS[id].inc)}); NET.set(rp('econ/'+id),BOTS[id]); } }
   if(real-lastShop>1000){ lastShop=real; renderShop(); }
-  renderTop(); renderGrid(); setPanel();
+  renderTop(); renderGrid(); setPanel(); renderEvents();
 },250);
 function endGame(){ ended=true;
   NET.update(rp('players/'+ME),{nw:Math.round(netWorth(E))});
