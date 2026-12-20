@@ -142,3 +142,11 @@ A separate mode on one shared grid (10×10 for 2 players, 14×14 for 3–4, 16×
 - Trade Hub (plates/fuel +20%) fell to −11% after that; now +4% on everything you sell except Exchange crystals (sim +16%, within noise of the other traits: Low Gravity +6%, Machine Minds −1%). Sim option `hubAll`.
 - AUTO sell is the default (sells a good unless one of your machines or the next/open contract needs it); buttons cycle AUTO → ALL → off.
 - Territory: same idea (`UP_BASE` drill 45, foundry 60, yard 160): Rocket Yards went from a negative to a positive link with winning in bot games. 6-player edge starts ended ~1.35× the average because the corners' edge ore sat next to them; home ore is now a small field on each base's inner diagonal (edge starts back to ~1.0–1.1×).
+
+## Late-game pass (Dec 2026)
+Bot sim showed income going flat ~6-8 min into a 15 min match: the 6x6 grid filled and every machine hit level 7.
+- **Land:** the board is now 8x8. You start with the 6x6 core; the 4 border strips (6 cells, one deposit each) are bought by clicking them ($3k, x4 per strip). Corners open with both neighbouring strips. Land counts toward net worth like machines.
+- **Level cap 7 -> 10.** Sim (`node sim/footprint.js`, land and cap 10 are now defaults; `{"land":0,"maxLv":7}` = old): buys in the last 3 min 0 -> ~30, builds 24 -> 47, avg end net worth 2.5M -> 7.4M. The sim no longer applies a payback rule by default (machines count at full value at the end); `{"payback":1}` restores it.
+- **Sabotage:** blockades/radar cost seconds of the target's income (b1 2 s, b4 4 s, line 5 s, radar 2 s). A landed blockade pays the attacker 50% of the target's estimated lost output (struck machines' share of invested cash x income x duration), capped at 80% of the price.
+- **Objectives:** 5% / 2% of average net worth (was 10% / 4%).
+- **Territory:** a strike salvages 25% of the wrecked machine's value for the attacker.

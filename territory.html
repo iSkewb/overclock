@@ -160,6 +160,7 @@ const SPEED = FORCE_LOCAL ? (+QS.get('speed')||1) : 1; // test only: ?local&spee
 const START_CASH = 60, HQ_INCOME = 3, LV_MULT = 1.8, UP_COST = 2.5, MAXLV = 5;
 const JUMPS = 2, JUMP_MULT = 2;               // a jump ignores the touch rule, costs x2, twice per match
 const STRIKE_BASE = 40, STRIKE_VALUE = 0.4, STRIKE_CD = 40, STRIKE_REFUND = 0.5; // strike = 40 + 40% of the target's value; owner gets 50% of its base cost back
+const STRIKE_LOOT = 0.25; // Dec 2026: the attacker salvages 25% of the wrecked machine's value, so a strike gains on the field instead of a 1:1 trade
 const SCRAP_REFUND = 0.25, KEEP = 10;
 const SOLAR = 0.3, EXTRA = 0.5;
 const SHIELD_CD = 60;                        // a Shield Generator blocks one strike on itself or a touching machine, then recharges 60 s
@@ -352,6 +353,7 @@ async function strike(uid,e,k){
   e.cash-=cost; e.cd=t+STRIKE_CD;
   if(blocked){ feed(`${nameOf(victim.o)}'s shield blocked ${nameOf(uid)}'s strike`); NET.set(rp('hits/'+victim.c[0]),-now()); return 'shield'; }
   NET.push(rp('inbox/'+victim.o),{refund:Math.round(T[victim.t].c*STRIKE_REFUND),lost:mValue(victim),by:uid,t:victim.t,at:victim.c});
+  const loot=Math.round(STRIKE_LOOT*mValue(victim)); e.cash+=loot; if(uid===ME) toast(`Salvaged $${loot} from the wreck.`);
   feed(`${nameOf(uid)} struck ${nameOf(victim.o)}'s ${T[victim.t].n}`);
   NET.set(rp('hits/'+victim.c[0]),now());
   return null; }
