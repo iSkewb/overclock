@@ -320,7 +320,7 @@ const rp=p=>`${DB_ROOT}rooms/${ROOM}/${p}`;
 function newState(planet, startAt, length, solo, trait, seed, rareX){
   const s={rareX:rareX||1,trait:trait||'belt', deposits:makeDeposits(seed||1),cash:START_CASH, stock:{}, rate:{}, auto:{}, cashRate:0, grid:Array(N*N).fill(null), t:0,
     mode:null, sel:-1, hover:-1, over:false, planet, startAt, length, solo, last:performance.now()};
-  RES.forEach(r=>{ s.stock[r]=0; s.rate[r]=0; s.auto[r]=(r==='starship'); });
+  RES.forEach(r=>{ s.stock[r]=0; s.rate[r]=0; s.auto[r]=r==='starship'?true:r==='crystal'?false:'smart'; }); // 'smart' = sell only while none of your machines uses it
   s.occ=Array(N*N).fill(-1); s.tokens={}; s.globalMult=1; s.saleBonus=1; s.firewall=0; s.sealed=null; s.attacks=[]; s.aim=null; s.lastTarget=null; s.embargoUntil=0; s.immuneUntil=0;
   return s;
 }
@@ -425,7 +425,9 @@ function tick(dt){
     for(const [r,q] of Object.entries(inp)){ S.stock[r]-=make*q; delta[r]-=make*q; }
     S.stock[d.out]+=make; delta[d.out]+=make; if(t==='ship') stat('ships',make);
   }
-  for(const r of RES) if(S.auto[r]){ const q=S.stock[r]; if(q>0){ S.cash+=q*sellPrice(r); S.stock[r]=0; delta[r]-=q; } }
+  const used=new Set(); for(let i=0;i<g.length;i++){ const m=g[i]; if(m&&D[m.type].k==='proc') Object.keys(procInp(m.type)).forEach(r=>used.add(r)); }
+  if(!S.solo&&room){ const nx=room.nextCt, c=room.contract; if(nx&&nx.at>now()) used.add(nx.good); if(c&&c.status==='open') (c.accept||[]).forEach(r=>used.add(r)); } // AUTO holds goods a contract wants
+  for(const r of RES) if(S.auto[r]===true||(S.auto[r]==='smart'&&!used.has(r))){ const q=S.stock[r]; if(q>0){ S.cash+=q*sellPrice(r); S.stock[r]=0; delta[r]-=q; } }
   RES.forEach(r=>S.rate[r]=S.rate[r]*0.95+delta[r]/dt*0.05);
   S.cashRate=S.cashRate*0.95+(S.cash-cash0)/dt*0.05;
 }
@@ -602,7 +604,7 @@ function renderContract(){
   const gv=c.gotV||0, nv=c.needV||1, room_left=gv<nv;
   const rows=`<div class="row" style="justify-content:space-between;margin-top:4px"><span>Delivered <b>$${fmt(gv)} / $${fmt(nv)}</b></span></div><div class="bar"><div style="width:${Math.min(100,gv/nv*100)}%"></div></div>`+
     (c.accept||[]).map(r=>{ const can=c.status==='open'&&room_left&&S.stock[r]>=1&&(!c.exclusive||c.exclusive===ME);
-    return `<div class="row" style="justify-content:space-between"><span>${RICON[r]} ${RNAME[r]} <small class="help">$${PRICE[r]} each · you have ${fmt(S.stock[r])}${S.auto[r]?' · auto-sell ON':''}</small></span>
+    return `<div class="row" style="justify-content:space-between"><span>${RICON[r]} ${RNAME[r]} <small class="help">$${PRICE[r]} each · you have ${fmt(S.stock[r])}${S.auto[r]===true?' · auto-sell ON':''}</small></span>
       ${c.status==='open'?`<button data-act="give" data-r="${r}" ${can?'':'disabled'}>Give</button>`:''}</div>`; }).join('');
   const share=tot?`Your share: ${Math.round(mine/tot*100)}% (≈ $${fmt(c.reward*mine/tot)})`:'Nobody has contributed yet.';
   const exl=c.exclusive?`<div class="help">${px('rights')} Exclusive to <b class="${c.exclusive===ME?'me':''}">${esc(room.players[c.exclusive]?room.players[c.exclusive].name:'?')}</b>: only they can deliver; only they take the penalty if it fails.</div>`:'';
@@ -975,7 +977,7 @@ document.addEventListener('pointerdown',e=>{
   else if(a==='grow'&&S.sel>=0) startGrow();
   else if(a==='sellm') sellMachine();
   else if(a==='sellr') sellRes(el.dataset.r,+el.dataset.f);
-  else if(a==='auto') S.auto[el.dataset.r]=!S.auto[el.dataset.r];
+  else if(a==='auto'){ const r=el.dataset.r, v=S.auto[r]; S.auto[r]=v==='smart'?true:v===true?false:'smart'; }
   else if(a==='buyx'&&S.solo&&S.cash>=SOLO_RARE_PRICE*10){ S.cash-=SOLO_RARE_PRICE*10; S.stock[foreignRare()]+=10; }
   else if(a==='give') contribute(el.dataset.r);
   else if(a==='bid') bidLive(+el.dataset.amt);
@@ -1051,7 +1053,7 @@ function render(){
     return `<tr><td>${RICON[r]} ${RNAME[r]}</td><td class="r">${fmt(S.stock[r])}</td>
       <td class="r ${rt>0.01?'pos':rt<-0.01?'neg':''}">${rt>=0?'+':''}${rt.toFixed(1)}</td><td class="r">$${p.toFixed(p%1?2:0)}</td>
       <td class="r"><button data-act="sellr" data-r="${r}" data-f="1" ${dis} title="Sell all">Sell</button></td>
-      <td class="r">${false?`<button data-act="buyx" ${S.cash<SOLO_RARE_PRICE*10?'disabled':''} title="Solo Exchange: buy 10 for $${SOLO_RARE_PRICE*10}">+10</button> `:''}${r==='crystal'?'<small class="help">Exch.</small>':`<button data-act="auto" data-r="${r}" class="${S.auto[r]?'on':''}">${S.auto[r]?'ON':'off'}</button>`}</td></tr>`;
+      <td class="r">${false?`<button data-act="buyx" ${S.cash<SOLO_RARE_PRICE*10?'disabled':''} title="Solo Exchange: buy 10 for $${SOLO_RARE_PRICE*10}">+10</button> `:''}${r==='crystal'?'<small class="help">Exch.</small>':`<button data-act="auto" data-r="${r}" class="${S.auto[r]===true?'on':''}" title="AUTO: sells it unless one of your machines or the next contract needs it. ALL: always sells it. off: keeps it (for contracts).">${S.auto[r]==='smart'?'AUTO':S.auto[r]?'ALL':'off'}</button>`}</td></tr>`;
   }).join('');
   const toks=Object.entries(S.tokens).filter(([,n])=>n>0).map(([t])=>`<button data-act="build" data-t="${t}" class="won ${S.mode&&S.mode.build===t?'on':''}" title="${esc(D[t].d)}">WON ${D[t].i} ${D[t].n} <b>won</b></button>`).join('');
   $('shop').innerHTML=toks+shopOrder().map((t,k)=>{ const c=buildCost(t), full=isRareMine(t)&&count(t)>=rareCap();
