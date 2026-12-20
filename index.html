@@ -60,6 +60,8 @@ button.on{background:var(--red);border-color:var(--red);color:#fff}
 .shop button b{margin-left:auto;color:var(--yellow);white-space:nowrap;flex:none;text-align:right}.shop button span{overflow:hidden;white-space:nowrap}
 .shop button.poor{opacity:.6}.shop button.poor b{color:var(--red)}.shop button b small{display:block;font:7px var(--pixel);color:var(--muted)}
 #wallet{display:flex;align-items:center;gap:14px;border-color:var(--yellow)}#wallet .big{font:24px var(--pixel);color:var(--yellow)}#wallet .big img.px{width:30px;height:30px}
+#wallet{flex-wrap:wrap}#upBest{order:3;flex-basis:100%;font-size:9px;padding:5px 8px;display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}#upBest img.px{width:20px;height:20px}#upBest b{color:var(--yellow)}
+.cell.upnext{outline:3px dashed var(--yellow);outline-offset:-6px}
 #wallet .sub2{font:10px var(--pixel);color:var(--line);margin-top:5px}#wallet .nwx{margin-left:auto;text-align:right;font:8px var(--pixel);color:var(--muted)}#wallet .nwx b{display:block;font-size:13px;color:var(--white);margin-top:4px}
 .box.quiet h3{margin:0}.box.quiet{padding:8px 10px}
 @media(min-width:900px){ header .cashH{display:none} }.shop button.bp{border-color:var(--cyan)}.shop button.won{border-color:var(--yellow)}
@@ -138,7 +140,7 @@ button.on{background:var(--red);border-color:var(--red);color:#fff}
   <main>
     <div id="grid"></div>
     <div class="col1">
-      <div class="box" id="wallet"><div><div class="big"><img class="px" data-spr="cash"> <span id="cash">$0</span></div><div class="sub2" id="cashRate"></div></div><div class="nwx">NET WORTH<b id="nw">$0</b></div></div>
+      <div class="box" id="wallet"><div><div class="big"><img class="px" data-spr="cash"> <span id="cash">$0</span></div><div class="sub2" id="cashRate"></div></div><button id="upBest" data-act="upbest"></button><div class="nwx">NET WORTH<b id="nw">$0</b></div></div>
       <div class="box" id="selBox"><div id="selp"></div></div>
       <div class="box"><h3 title="Keys 1–9, 0 pick a machine. Esc or right-click cancels.">Build</h3><div class="shop" id="shop"></div></div>
       <div class="box"><h3>Goods</h3><table id="res"></table></div>
@@ -395,6 +397,15 @@ const nb=i=>{ const r=i/N|0,c=i%N,o=[]; if(r>0)o.push(i-N); if(r<N-1)o.push(i+N)
 const on=j=>S.grid[j]&&S.grid[j].off<=S.t;
 const adj=(i,ts)=>nbM(i).filter(j=>on(j)&&ts.includes(S.grid[j].type)).length;
 const lvlM=m=>Math.pow(LV_MULT,m.lvl-1);
+// One-button upgrades (Dec 2026): ~200 upgrades a match were mostly no-brainers, so "Upgrade best" (key B) buys the cheapest
+// upgrade that adds output. It skips starved/unsupplied/blocked processors (their extractors get upgraded instead, which keeps
+// the chain balanced), boosts and ports (their level changes nothing) and decoys. Picking by hand still works.
+function bestUp(){ let best=-1, bc=Infinity;
+  for(let i=0;i<S.grid.length;i++){ const m=S.grid[i]; if(!m||m.type==='decoy'||m.lvl>=maxLv(m)) continue; const k=D[m.type].k;
+    if(!['ext','proc','dome'].includes(k)) continue; const f=info(i); if(f.blk||(k==='proc'&&(f.bad||!f.s))) continue;
+    const c=upCost(m); if(c<bc){ bc=c; best=i; } }
+  return best<0?null:{i:best,c:bc}; }
+function upgradeBest(){ const b=bestUp(); if(!b||S.cash<b.c) return; const m=S.grid[b.i]; S.cash-=b.c; m.spent+=b.c; m.lvl++; }
 const count=t=>S.grid.filter(m=>m&&m.type===t).length;
 const buildCost=t=>Math.round(D[t].c*Math.pow(COST_GROWTH,count(t))*(S.trait==='wright'&&t==='ship'?1.5:1));
 // Upgrade prices have their own base (sim/footprint.js upBase, Dec 2026): with build prices, upgrading raw Drills/Harvesters beat every
@@ -1013,6 +1024,7 @@ document.addEventListener('pointerdown',e=>{
   else if(a==='rot') rotate();
   else if(a==='disguise') disguise();
   else if(a==='up') upgrade();
+  else if(a==='upbest') upgradeBest();
   else if(a==='buyland') buyLand();
   else if(a==='move'&&S.sel>=0) S.mode={move:S.sel,rot:0,at:-1};
   else if(a==='grow'&&S.sel>=0) startGrow();
@@ -1044,6 +1056,7 @@ document.addEventListener('keydown',e=>{
   else if(k>='0'&&k<='9'){ const t=shopOrder()[k==='0'?9:+k-1]; S.mode=(S.mode&&S.mode.build===t)?null:{build:t,rot:(S.mode&&S.mode.rot)||0,at:-1}; }
   else if(k==='r'||k==='R') rotate();
   else if(k==='u'||k==='U') upgrade();
+  else if(k==='b'||k==='B') upgradeBest();
   else if((k==='m'||k==='M')&&S.sel>=0) S.mode={move:S.sel,rot:0,at:-1};
   else if((k==='e'||k==='E')&&S.sel>=0) startGrow();
   render();
@@ -1071,9 +1084,10 @@ function render(){
   if(S.mode&&S.mode.grow!==undefined&&S.grid[S.mode.grow]) ghost=growCells(S.mode.grow);
   if(placing){ const t=shapeT(S.mode), at=S.mode.at>=0?S.mode.at:S.hover;
     if(at>=0){ ghost=fitAt(t,S.mode.rot||0,at,S.mode.move); if(!ghost){ ghost=[at]; gbad=true; } } }
+  S.upB=bestUp(); const upHov=S.upB&&$('upBest').matches(':hover')?S.upB.i:-2;
   for(let i=0;i<N*N;i++){
     const k=S.occ[i], m=k>=0?S.grid[k]:null, c=cells[i]; let cls='cell';
-    if(k>=0&&k===S.sel) cls+=' sel'; if(k>=0&&nbs.includes(k)) cls+=' nb';
+    if(k>=0&&k===S.sel) cls+=' sel'; if(k===upHov) cls+=' upnext'; if(k>=0&&nbs.includes(k)) cls+=' nb';
     if(ghost&&ghost.includes(i)) cls+=gbad?' gbad':' ghost';
     const dep=S.deposits[i]; if(dep) cls+=' dep-'+dep;
     const depTag=dep?`<span class="dtag">${dep==='vein'?'VEIN':dep==='vent'?'VENT':''}</span>`:'';
@@ -1101,6 +1115,10 @@ function render(){
   else { lb.textContent=''; lb.className=''; }
   $('cash').textContent='$'+fmt(S.cash); $('cashH').textContent='$'+fmt(S.cash);
   $('cashRate').textContent=`${S.cashRate>=0?'+':''}$${fmt(S.cashRate)}/s`;
+  { const b=S.upB, el=$('upBest'); el.style.display=b?'':'none';
+    if(b){ const m=S.grid[b.i], poor=S.cash<b.c; if(el.disabled!==poor) el.disabled=poor;
+      el.title=`Buys the cheapest upgrade that adds output: ${D[m.type].n} L${m.lvl} → L${m.lvl+1} (outlined on your grid while you point here).`;
+      setHTML(el,`${px(m.type)} Upgrade best <b>$${fmt(b.c)}</b> (B)`); } }
   $('nw').textContent='$'+fmt(netWorth());
   setHTML($('res'),`<tr><td></td><td class="r"><small>have</small></td><td class="r"><small>/s</small></td><td class="r"><small>sells</small></td><td></td><td class="r"><small title="Sell automatically as it is made">auto</small></td></tr>`+RES.filter(r=>r==='ore'||r==='ice'||S.stock[r]>=0.05||Math.abs(S.rate[r])>0.005).map(r=>{
     const rt=S.rate[r], p=sellPrice(r), dis=S.stock[r]<1?'disabled':'';

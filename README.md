@@ -150,3 +150,5 @@ Bot sim showed income going flat ~6-8 min into a 15 min match: the 6x6 grid fill
 - **Sabotage:** blockades/radar cost seconds of the target's income (b1 2 s, b4 4 s, line 5 s, radar 2 s). A landed blockade pays the attacker 50% of the target's estimated lost output (struck machines' share of invested cash x income x duration), capped at 80% of the price.
 - **Objectives:** 5% / 2% of average net worth (was 10% / 4%).
 - **Territory:** a strike salvages 25% of the wrecked machine's value for the attacker.
+- **Upgrade best (B):** a button under your cash buys the cheapest upgrade that adds output (skips starved/unsupplied/blocked processors, boosts, ports, decoys); hovering it outlines the machine.
+- Grids where bots skip rockets: the lookahead bot also skips them on 2 of 5 grids yet scores 8.8M-12.2M (vs 10.4M-17.8M with rockets), so it's a layout-dependent strategy, not a generator bug. Left as is.
