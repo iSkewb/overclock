@@ -78,6 +78,7 @@ button.on{background:var(--red);border-color:var(--red);color:#fff}
 .tc{width:64px;height:64px;border:2px solid #3a0d0d;background:#000;display:flex;align-items:center;justify-content:center;cursor:crosshair;position:relative;font-size:28px;color:#555}
 .tc img.px{width:40px;height:40px;opacity:.75}.tc small{position:absolute;bottom:1px;right:3px;font-size:13px;color:var(--muted)}
 .tc.aim{border-color:var(--red);background:#3a0000}.tc.scan{border-color:var(--line);background:#062a06}
+.tc.old{opacity:.4}.tc.hitnow{border-color:var(--yellow);background:#2a2200}.tc.pending{border-color:var(--yellow);animation:blink 1s steps(1) infinite}.tc small{position:absolute;bottom:1px;right:3px;font-size:12px;color:var(--muted)}
 #sabBox select{font-size:18px;padding:2px 4px}#sabBtns button{margin:2px 0}
 .inc{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:17px;border-bottom:1px dashed var(--dim);padding:2px 0}
 #over{position:fixed;inset:0;background:#000d;display:none;align-items:center;justify-content:center}
@@ -816,8 +817,9 @@ function buyFirewall(){ const p=firewallPrice(); if(S.cash<p||sabOpenIn()>0) ret
 function revealAttacker(id){ const r=S.attacks.find(a=>a.id===id), p=revealPrice(); if(!r||r.revealed||S.cash<p) return;
   S.cash-=p; r.revealed=true; feed(`[eye] ${myName()} exposed ${r.fromName} as the one behind the ${SABS[r.kind].n}!`); }
 function openAim(k){ const uid=$('sabTarget').value; if(sabTargetBlock(uid)||sabOpenIn()>0) return; S.aim={target:uid,kind:k,dir:'row',hover:-1}; }
-function fireAt(i){ if(!S.aim) return; const {kind,dir,target}=S.aim; $('sabTarget').value=target;
-  launchSab(kind,{cells:shapeCells(kind,i,dir),dir}); S.aim=null; }
+function fireAt(i){ if(!S.aim||S.aim.fired) return; const {kind,dir,target}=S.aim; $('sabTarget').value=target;
+  const cash0=S.cash, cells=shapeCells(kind,i,dir); launchSab(kind,{cells,dir});
+  if(S.cash<cash0) S.aim.fired={kind,cells,at:now()}; } // stays open and shows the report when the target's browser answers
 let lastPlayersKey='';
 function renderSabotage(){
   const sel=$('sabTarget'), others=Object.entries(room.players||{}).filter(([id])=>id!==ME);
@@ -829,9 +831,9 @@ function renderSabotage(){
   $('sabBox').classList.toggle('quiet',open>0); for(const el of $('sabBox').children) if(el.tagName!=='H3') el.style.display=open>0?'none':'';
   $('sabTstat').textContent=uid?(why?why:`net worth $${fmt(tgtNw(uid))}`):'';
   const dis=k=>(open>0||!!why||S.cash<sabPrice(k,uid)||S.over)?'disabled':'';
-  $('sabBtns').innerHTML=`<div class="shop">${['b1','b4','bl','radar'].map(k=>`<button data-act="aim" data-k="${k}" ${dis(k)} title="${SABS[k].d}"><span>${px(SABS[k].spr)} ${SABS[k].n}</span><b>$${fmt(sabPrice(k,uid))}</b></button>`).join('')}
+  setHTML($('sabBtns'),`<div class="shop">${['b1','b4','bl','radar'].map(k=>`<button data-act="aim" data-k="${k}" ${dis(k)} title="${SABS[k].d}"><span>${px(SABS[k].spr)} ${SABS[k].n}</span><b>$${fmt(sabPrice(k,uid))}</b></button>`).join('')}
     ${['heist','embargo'].map(k=>`<button data-act="sab" data-k="${k}" ${dis(k)} title="${SABS[k].d}"><span>${px(SABS[k].spr)} ${SABS[k].n}</span><b>$${fmt(sabPrice(k,uid))}</b></button>`).join('')}
-    <button data-act="firewall" ${open>0||S.cash<firewallPrice()||S.over?'disabled':''} title="Blocks the next sabotage aimed at you."><span>${px('firewall')} Firewall ×${S.firewall}</span><b>$${fmt(firewallPrice())}</b></button></div>`;
+    <button data-act="firewall" ${open>0||S.cash<firewallPrice()||S.over?'disabled':''} title="Blocks the next sabotage aimed at you."><span>${px('firewall')} Firewall ×${S.firewall}</span><b>$${fmt(firewallPrice())}</b></button></div>`);
   $('sabMsg').innerHTML=[S.sabMsg&&now()-S.sabMsg.t<8000?esc(S.sabMsg.m):'', embargoed()?`<span class="neg">You are embargoed: no trading for ${Math.ceil((S.embargoUntil-now())/1000)}s.</span>`:'', now()<S.immuneUntil?`<span class="cy">You are immune for ${Math.ceil((S.immuneUntil-now())/1000)}s.</span>`:''].filter(Boolean).join('<br>');
   $('incoming').innerHTML=S.attacks.length?'<div class="help">Attacks on you:</div>'+S.attacks.map(a=>`<div class="inc"><span>${esc(a.txt)} · <b>${a.revealed?`<span class="neg">${esc(a.fromName)}</span>`:'???'}</b></span>${a.revealed?'':`<button data-act="reveal" data-id="${a.id}" ${S.cash<revealPrice()?'disabled':''}>Reveal $${fmt(revealPrice())}</button>`}</div>`).join(''):'';
 }
@@ -843,13 +845,19 @@ function renderTarget(){
   const {target,kind,dir,hover}=S.aim; if(!room.players[target]){ S.aim=null; return; }
   box.style.display='flex';
   $('tgtTitle').innerHTML=`<span class="neg">TARGETING</span> ${esc(room.players[target].name)} <span class="help">· price $${fmt(sabPrice(kind,target))}</span>`;
-  $('tgtCtl').innerHTML=['b1','b4','bl','radar'].map(k=>`<button data-act="aimk" data-k="${k}" class="${k===kind?'on':''}" ${S.cash<sabPrice(k,target)?'disabled':''}>${SABS[k].n}</button>`).join('')+
-    (kind==='bl'?`<button data-act="aimdir">${dir==='row'?'ROW → col':'COLUMN → row'}</button>`:'')+`<button data-act="aimx">Cancel</button>`;
-  const intel=((room.intel||{})[ME]||{})[target]||{}, aim=hover>=0?shapeCells(kind,hover,dir):[];
-  tgtCells.forEach((c,i)=>{ const it=intel[i];
-    c.className='tc'+(aim.includes(i)?(kind==='radar'?' scan':' aim'):'');
-    c.innerHTML=it?(it.t==='miss'?'·':px(it.t))+`<small>${Math.round((now()-it.at)/60000)}m</small>`:''; });
-  $('tgtHelp').innerHTML=`${SABS[kind].d} Earlier hits (with their age) and misses (·) from your past strikes and scans stay on this map, but they may have moved things since. Esc to cancel.`;
+  patchButtons($('tgtCtl'),S.aim.fired?[]:['b1','b4','bl','radar'].map(k=>({key:k,act:'aimk',k,cls:k===kind?'on':'',dis:S.cash<sabPrice(k,target),html:SABS[k].n}))
+    .concat(kind==='bl'?[{key:'dir',act:'aimdir',html:dir==='row'?'ROW → col':'COLUMN → row'}]:[],[{key:'x',act:'aimx',html:'Cancel'}]));
+  const intel=((room.intel||{})[ME]||{})[target]||{}, f=S.aim.fired, aim=f?[]:hover>=0?shapeCells(kind,hover,dir):[];
+  const fresh=f?f.cells.filter(i=>intel[i]&&intel[i].at>=f.at-2000):[], got=f&&fresh.length>0;
+  tgtCells.forEach((c,i)=>{ const it=intel[i], isNew=f&&f.cells.includes(i);
+    const cls='tc'+(aim.includes(i)?(kind==='radar'?' scan':' aim'):'')+(isNew?(got?' hitnow':' pending'):'')+(it&&!(isNew&&got)?' old':'');
+    if(c.className!==cls) c.className=cls;
+    setHTML(c,it?(it.t==='miss'?'·':px(it.t))+(isNew&&got?'':`<small>${Math.max(1,Math.round((now()-it.at)/60000))}m ago</small>`):''); });
+  const late=f&&!got&&now()-f.at>6000, note=S.sabMsg&&f&&S.sabMsg.t>=f.at?esc(S.sabMsg.m):'';
+  setHTML($('tgtHelp'),f?(got?`<span class="pos">Report in:</span> ${kind==='radar'?'here is what the scan found':'these are the machines you hit'} (bright). Dim cells are older intel. <button data-act="aimagain">Fire again</button> <button data-act="aimx">Close</button>`
+      :late?`<span class="neg">No report.</span> ${note||'Blocked, or they were immune (you were refunded).'} <button data-act="aimx">Close</button>`
+      :`<span class="yel">Scanning…</span> waiting for ${esc(room.players[target].name)}'s factory to answer.`)
+    :`${SABS[kind].d} Dim cells are older intel from past scans and strikes; things may have moved since. Esc to cancel.`);
 }
 
 // ============ SECRET OBJECTIVES ============
@@ -985,9 +993,10 @@ document.addEventListener('pointerdown',e=>{
   else if(a==='give') contribute(el.dataset.r);
   else if(a==='bid') bidLive(+el.dataset.amt);
   else if(a==='aim') openAim(el.dataset.k);
-  else if(a==='aimk') S.aim.kind=el.dataset.k;
+  else if(a==='aimk'&&!S.aim.fired) S.aim.kind=el.dataset.k;
   else if(a==='aimdir') S.aim.dir=S.aim.dir==='row'?'col':'row';
   else if(a==='aimx') S.aim=null;
+  else if(a==='aimagain'&&S.aim) S.aim.fired=null;
   else if(a==='fire') fireAt(+el.dataset.i);
   else if(a==='sab') launchSab(el.dataset.k,{res:$('heistRes').value});
   else if(a==='firewall') buyFirewall();
@@ -1015,6 +1024,15 @@ const cells=[];
 for(let i=0;i<N*N;i++){ const c=document.createElement('div'); c.className='cell'; c.dataset.act='cell'; c.dataset.i=i;
   c.onmouseenter=()=>{ if(S) S.hover=i; }; c.onmouseleave=()=>{ if(S&&S.hover===i) S.hover=-1; }; $('grid').appendChild(c); cells.push(c); }
 
+// Update a row of buttons in place: elements are only replaced when the set of buttons changes, so hover and clicks are never lost.
+function patchButtons(box,list){
+  const keys=list.map(b=>b.key).join();
+  if(box._keys!==keys){ box._keys=keys; box.innerHTML=list.map(()=>'<button></button>').join(''); }
+  list.forEach((b,i)=>{ const el=box.children[i];
+    for(const [a,v] of [['data-act',b.act],['data-t',b.t],['data-k',b.k]]){ if(v==null){ if(el.hasAttribute(a)) el.removeAttribute(a); } else if(el.getAttribute(a)!==String(v)) el.setAttribute(a,v); }
+    if(el.className!==(b.cls||'')) el.className=b.cls||''; if(el.disabled!==!!b.dis) el.disabled=!!b.dis; if(el.title!==(b.title||'')) el.title=b.title||'';
+    if(el._h!==b.html){ el._h=b.html; el.innerHTML=b.html; } }); }
+const setHTML=(el,h)=>{ if(el._h!==h){ el._h=h; el.innerHTML=h; } };
 function render(){
   if(!S) return;
   const focus=S.sel>=0?S.sel:(S.hover>=0?S.occ[S.hover]:-1), nbs=(focus>=0&&S.grid[focus])?nbM(focus):[];
@@ -1051,18 +1069,19 @@ function render(){
   $('cash').textContent='$'+fmt(S.cash); $('cashH').textContent='$'+fmt(S.cash);
   $('cashRate').textContent=`${S.cashRate>=0?'+':''}$${fmt(S.cashRate)}/s`;
   $('nw').textContent='$'+fmt(netWorth());
-  $('res').innerHTML=`<tr><td></td><td class="r"><small>have</small></td><td class="r"><small>/s</small></td><td class="r"><small>sells</small></td><td></td><td class="r"><small title="Sell automatically as it is made">auto</small></td></tr>`+RES.filter(r=>r==='ore'||r==='ice'||S.stock[r]>=0.05||Math.abs(S.rate[r])>0.005).map(r=>{
+  setHTML($('res'),`<tr><td></td><td class="r"><small>have</small></td><td class="r"><small>/s</small></td><td class="r"><small>sells</small></td><td></td><td class="r"><small title="Sell automatically as it is made">auto</small></td></tr>`+RES.filter(r=>r==='ore'||r==='ice'||S.stock[r]>=0.05||Math.abs(S.rate[r])>0.005).map(r=>{
     const rt=S.rate[r], p=sellPrice(r), dis=S.stock[r]<1?'disabled':'';
     return `<tr><td>${RICON[r]} ${RNAME[r]}</td><td class="r">${fmt(S.stock[r])}</td>
       <td class="r ${rt>0.01?'pos':rt<-0.01?'neg':''}">${rt>=0?'+':''}${rt.toFixed(1)}</td><td class="r">$${p.toFixed(p%1?2:0)}</td>
       <td class="r"><button data-act="sellr" data-r="${r}" data-f="1" ${dis} title="Sell all">Sell</button></td>
       <td class="r">${false?`<button data-act="buyx" ${S.cash<SOLO_RARE_PRICE*10?'disabled':''} title="Solo Exchange: buy 10 for $${SOLO_RARE_PRICE*10}">+10</button> `:''}${r==='crystal'?'<small class="help">Exch.</small>':`<button data-act="auto" data-r="${r}" class="${S.auto[r]===true?'on':''}" title="AUTO: sells it unless one of your machines or the next contract needs it. ALL: always sells it. off: keeps it (for contracts).">${S.auto[r]==='smart'?'AUTO':S.auto[r]?'ALL':'off'}</button>`}</td></tr>`;
-  }).join('');
-  const toks=Object.entries(S.tokens).filter(([,n])=>n>0).map(([t])=>`<button data-act="build" data-t="${t}" class="won ${S.mode&&S.mode.build===t?'on':''}" title="${esc(D[t].d)}">WON ${D[t].i} ${D[t].n} <b>won</b></button>`).join('');
-  $('shop').innerHTML=toks+shopOrder().map((t,k)=>{ const c=buildCost(t), full=isRareMine(t)&&count(t)>=rareCap();
-    if(full) return `<button disabled title="${esc(D[t].d)}"><span>${(k+1)%10}. ${D[t].i} ${D[t].n}</span> <b>max ${rareCap()}</b></button>`;
+  }).join(''));
+  const toks=Object.entries(S.tokens).filter(([,n])=>n>0).map(([t])=>({key:'won'+t,act:'build',t,cls:'won '+(S.mode&&S.mode.build===t?'on':''),title:D[t].d,html:`WON ${D[t].i} ${D[t].n} <b>won</b>`}));
+  patchButtons($('shop'),toks.concat(shopOrder().map(t=>{ const c=buildCost(t), full=isRareMine(t)&&count(t)>=rareCap();
+    if(full) return {key:t,dis:true,title:D[t].d,cls:'',html:`<span>${D[t].i} ${D[t].n}</span> <b>max ${rareCap()}</b>`};
     const poor=S.cash<c, wait=poor&&S.cashRate>0.05?Math.ceil((c-S.cash)/S.cashRate):0;
-    return `<button data-act="build" data-t="${t}" class="${D[t].bp?'bp ':''}${S.mode&&S.mode.build===t?'on ':''}${poor?'poor':''}" ${poor?'disabled':''} title="${esc(D[t].d)}${SHAPE_NAME[t]?' Shape: '+SHAPE_NAME[t]+'.':''}"><span>${D[t].i} ${D[t].n}</span> <b>$${fmt(c)}${poor?`<small>${wait&&wait<900?'in '+fmtClock(wait):'save up'}</small>`:''}</b></button>`; }).join('');
+    return {key:t,act:'build',t,dis:poor,cls:`${D[t].bp?'bp ':''}${S.mode&&S.mode.build===t?'on ':''}${poor?'poor':''}`,title:D[t].d+(SHAPE_NAME[t]?' Shape: '+SHAPE_NAME[t]+'.':''),
+      html:`<span>${D[t].i} ${D[t].n}</span> <b>$${fmt(c)}${poor?`<small>${wait&&wait<900?'in '+fmtClock(wait):'save up'}</small>`:''}</b>`}; })));
   const sp=$('selp');
   if(S.mode&&S.mode.grow!==undefined){ $('selBox').style.display='block'; sp.innerHTML=`Tap a highlighted empty cell next to it: the machine grows into it, gains a level and runs ×${GROW_X} faster. Esc cancels.`; if(!S.solo&&room) renderSocial(); return; }
   const rotB=t=>sizeOf(t)>1?`<button data-act="rot">Rotate (R)</button> `:'';
