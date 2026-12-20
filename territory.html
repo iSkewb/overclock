@@ -56,6 +56,15 @@ header b{color:var(--yellow);font-size:12px}
 .c.met img.px{opacity:.5}.c.off{opacity:.5}
 #ev{border-color:var(--yellow)}
 #chips{display:flex;gap:4px;flex-wrap:wrap;justify-content:center;margin:4px 0}
+#wallet{display:flex;align-items:center;gap:10px;border-color:var(--yellow)}
+#wallet .big{font:22px var(--pixel);color:var(--yellow)}#wallet .big img.px{width:30px;height:30px}
+#wallet .inc{font:10px var(--pixel);color:var(--line);margin-top:4px}
+#wallet .cds{margin-left:auto;display:flex;flex-direction:column;gap:5px;font:7px var(--pixel);color:var(--muted)}
+.bar{width:84px;height:7px;border:1px solid var(--muted);margin-top:2px}.bar i{display:block;height:100%;background:var(--cyan)}
+.bar.st i{background:var(--red)}
+.chiphd{font:7px var(--pixel);color:var(--muted);text-align:center;margin-top:2px}
+.chip.you{background:color-mix(in srgb,var(--pc) 25%,#000)}.chip.you u{text-decoration:none;font:7px var(--pixel);color:#fff}
+@media(min-width:900px){ header .cashH{display:none} }
 .chip{border:2px solid var(--pc);padding:2px 6px;font-size:17px;display:flex;gap:4px;align-items:center}
 .chip i{display:inline-block;width:10px;height:10px;background:var(--pc)}
 #shop{display:flex;gap:4px;overflow-x:auto;padding:4px 0}
@@ -63,6 +72,8 @@ header b{color:var(--yellow);font-size:12px}
 #shop button img.px{width:28px;height:28px}
 #shop button b{color:var(--yellow);font-size:8px}
 #shop button.on{background:#003a3a;border-color:var(--cyan)}
+#shop button.poor{opacity:.5;border-color:#555}#shop button.poor b{color:var(--red)}
+#shop button s{text-decoration:none;font-size:7px;color:var(--muted);min-height:8px}
 #panel{min-height:58px}
 #panel .row button{font-size:8px}
 #feed div{font-size:17px;padding:1px 0}
@@ -111,14 +122,16 @@ header b{color:var(--yellow);font-size:12px}
 </div>
 
 <div id="game">
-  <header><span><img class="px" data-spr="cash"> <b id="cash">$0</b></span><span id="inc"></span><span><b id="time">0:00</b></span><span id="jumps"></span></header>
+  <header><span class="cashH"><img class="px" data-spr="cash"> <b id="cashH">$0</b></span><span><b id="time">0:00</b></span><span id="youTag"></span></header>
   <div id="wrap">
     <div id="board"><div id="grid"></div></div>
     <div id="side">
-      <div id="chips"></div>
+      <div id="wallet" class="box"><div><div class="big"><img class="px" data-spr="cash"> <span id="cash">$0</span></div><div class="inc" id="inc"></div></div>
+        <div class="cds"><div>BUILD<div class="bar"><i id="crewBar"></i></div></div><div>STRIKE<div class="bar st"><i id="strBar"></i></div></div></div></div>
       <div id="shop"></div>
       <div id="ev" class="box" style="display:none"></div>
       <div id="panel" class="box"></div>
+      <div class="chiphd">NET WORTH (cash + half of what you built)</div><div id="chips"></div>
       <div id="feed" class="box"></div>
     </div>
   </div>
@@ -519,7 +532,14 @@ function renderGrid(){
     h+=`<div class="${cls}" style="${st}" data-i="${i}">${inner}</div>`; }
   $('grid').innerHTML=h;
 }
-function renderShop(){ const list=E&&E.tok>0?[...SHOP,'fusion']:SHOP; $('shop').innerHTML=list.map(t=>`<button data-t="${t}" class="${mode.t===t?'on':''}">${spr(T[t].s)}${T[t].n.split(' ').pop()}<b>${t==='fusion'?'×'+E.tok:'$'+fmt(buildCost(ME,t)*(mode.jump&&mode.t===t?JUMP_MULT:1))}</b></button>`).join(''); }
+let shopKey='';
+function renderShop(){ if(!E) return; const list=E.tok>0?[...SHOP,'fusion']:SHOP;
+  if(list.join()!==shopKey){ shopKey=list.join(); $('shop').innerHTML=list.map(t=>`<button data-t="${t}">${spr(T[t].s)}${T[t].n.split(' ').pop()}<b></b><s></s></button>`).join(''); }
+  for(const btn of $('shop').children){ const t=btn.dataset.t, cost=buildCost(ME,t)*(mode.jump&&mode.t===t?JUMP_MULT:1), poor=t!=='fusion'&&cost>E.cash;
+    const wait=poor&&E.inc>0.1?Math.ceil((cost-E.cash)/E.inc):0;
+    btn.className=(mode.t===t?'on ':'')+(poor?'poor':'');
+    const price=t==='fusion'?'×'+E.tok:'$'+fmt(cost), w=poor?(wait&&wait<600?'in '+mmss(wait):'save up'):'';
+    if(btn.children[1].textContent!==price) btn.children[1].textContent=price; if(btn.children[2].textContent!==w) btn.children[2].textContent=w; } }
 let panelSig='';
 function setPanel(){
   let h='';
@@ -528,7 +548,8 @@ function setPanel(){
     h=`<div class="row">${spr(T[mode.t].s)} <b>${T[mode.t].n}</b> <span class="help">${T[mode.t].d}</span></div>
       <div class="row" style="margin-top:6px">${ROTS[mode.t].length>1?'<button data-act="rot">⟳ Rotate</button>':''}
       <button data-act="jump" class="${mode.jump?'on':''}" ${E.jumps<=0?'disabled':''}>Jump ×${E.jumps}</button>
-      ${gc&&!why?'<button data-act="place" class="on">Build</button>':''}<button data-act="cancel">✕</button>
+      ${gc&&!why?`<button data-act="place" class="on" ${E.cash<buildCost(ME,mode.t)*(mode.jump?JUMP_MULT:1)?'disabled':''}>Build</button>`:''}<button data-act="cancel">✕</button>
+      ${(()=>{ const c=buildCost(ME,mode.t)*(mode.jump?JUMP_MULT:1); return mode.t==='fusion'?'':c<=E.cash?`<span class="pos">$${fmt(c)} → $${fmt(E.cash-c)} left</span>`:`<span class="neg">need $${fmt(c-E.cash)} more</span>`; })()}
       <span class="${why?'neg':'help'}">${gc?msg:(mode.jump?'Jump: build anywhere, ×2 cost':'Tap a dotted cell')}</span></div>`; }
   else if(sel&&G[sel]){ const m=G[sel], mine=m.o===ME, inf=INFO[sel];
     if(mine){ const rate=inf?inf.rate:0;
@@ -545,10 +566,11 @@ function setPanel(){
 }
 function renderTop(){
   const t=gameT();
-  $('cash').textContent='$'+fmt(E.cash); $('inc').innerHTML=`+$${fmt(E.inc)}/s`;
-  $('time').textContent=mmss(room.len-t); $('jumps').innerHTML=`${spr('target')} ${E.cd>t?Math.ceil(E.cd-t)+'s':'ready'}`;
+  $('cash').textContent='$'+fmt(E.cash); $('cashH').textContent='$'+fmt(E.cash); $('inc').textContent=`+$${fmt(E.inc)}/s`;
+  $('crewBar').style.width=Math.max(0,Math.min(1,1-(E.crew-t)/CREW_CD))*100+'%'; $('strBar').style.width=Math.max(0,Math.min(1,1-(E.cd-t)/STRIKE_CD))*100+'%';
+  $('time').textContent=mmss(room.len-t); $('youTag').innerHTML=`<span class="chip you" style="--pc:${colOf(ME)}"><i></i>YOU</span>`;
   const ps=Object.entries(room.players||{}).sort((a,b)=>(b[1].nw||0)-(a[1].nw||0));
-  const ch=ps.map(([id,p])=>`<span class="chip" style="--pc:${COLORS[p.col||0]}"><i></i>${esc(p.name.replace(' (bot)',''))} $${fmt(id===ME?netWorth(E):p.nw||0)}</span>`).join('');
+  const ch=ps.map(([id,p])=>`<span class="chip${id===ME?' you':''}" style="--pc:${COLORS[p.col||0]}"><i></i>${id===ME?'<u>YOU</u> ':''}${esc(p.name.replace(' (bot)',''))} $${fmt(id===ME?netWorth(E):p.nw||0)}</span>`).join('');
   if($('chips').innerHTML!==ch) $('chips').innerHTML=ch;
 }
 
@@ -603,7 +625,7 @@ setInterval(()=>{
     hostEvents(t); }
   if(real-lastPub>2000){ lastPub=real; NET.update(rp('players/'+ME),{nw:Math.round(netWorth(E)),inc:Math.round(E.inc)}); saveEcon();
     if(room.host===ME) for(const id in BOTS){ NET.update(rp('players/'+id),{nw:Math.round(netWorth(BOTS[id])),inc:Math.round(BOTS[id].inc)}); NET.set(rp('econ/'+id),BOTS[id]); } }
-  if(real-lastShop>1000){ lastShop=real; renderShop(); }
+  renderShop();
   renderTop(); renderGrid(); setPanel(); renderEvents();
 },250);
 function endGame(){ ended=true;
