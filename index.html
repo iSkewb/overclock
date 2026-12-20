@@ -53,7 +53,12 @@ button:hover:not(:disabled){background:var(--white);color:#000}
 button:disabled{opacity:.3;cursor:default}
 button.on{background:var(--red);border-color:var(--red);color:#fff}
 .shop{display:grid;grid-template-columns:1fr 1fr;gap:6px}.shop button{text-align:left;display:flex;align-items:center;gap:5px;min-width:0;font-size:8px;padding:5px 6px}.shop button span{display:flex;align-items:center;gap:5px;min-width:0}
-.shop button b{margin-left:auto;color:var(--yellow)}.shop button.bp{border-color:var(--cyan)}.shop button.won{border-color:var(--yellow)}
+.shop button b{margin-left:auto;color:var(--yellow);white-space:nowrap;flex:none;text-align:right}.shop button span{overflow:hidden;white-space:nowrap}
+.shop button.poor{opacity:.6}.shop button.poor b{color:var(--red)}.shop button b small{display:block;font:7px var(--pixel);color:var(--muted)}
+#wallet{display:flex;align-items:center;gap:14px;border-color:var(--yellow)}#wallet .big{font:24px var(--pixel);color:var(--yellow)}#wallet .big img.px{width:30px;height:30px}
+#wallet .sub2{font:10px var(--pixel);color:var(--line);margin-top:5px}#wallet .nwx{margin-left:auto;text-align:right;font:8px var(--pixel);color:var(--muted)}#wallet .nwx b{display:block;font-size:13px;color:var(--white);margin-top:4px}
+.box.quiet h3{margin:0}.box.quiet{padding:8px 10px}
+@media(min-width:900px){ header .cashH{display:none} }.shop button.bp{border-color:var(--cyan)}.shop button.won{border-color:var(--yellow)}
 .desc{color:var(--muted);font-size:18px;margin:6px 0}.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .help{color:var(--muted);font-size:17px;line-height:1.2}
 .offer{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:4px 0;border-bottom:1px dashed var(--dim)}
@@ -117,21 +122,21 @@ button.on{background:var(--red);border-color:var(--red);color:#fff}
 
 <div id="game" style="display:none">
   <header>
-    <span id="planetBadge"></span>
+    <span id="planetBadge" style="display:none"></span>
     <span id="traitBadge"></span>
     <span id="objBadge" style="font-size:10px;color:var(--yellow);cursor:help"></span>
     <span>TIME <b id="time">--:--</b></span>
-    <span>CREDITS <b id="cash">$0</b> <small id="cashRate" style="font-family:var(--term)"></small></span>
-    <span>NET WORTH <b id="nw">$0</b></span>
+    <span class="cashH">CREDITS <b id="cashH">$0</b></span>
     <span id="pen"></span>
     <span id="launch"></span>
   </header>
   <main>
     <div id="grid"></div>
     <div class="col1">
-      <div class="box"><h3>Resources</h3><table id="res"></table></div>
-      <div class="box"><h3>Build <small>(keys 1–9, 0 · Esc/right-click cancels)</small></h3><div class="shop" id="shop"></div></div>
-      <div class="box"><h3>Selected</h3><div id="selp"></div></div>
+      <div class="box" id="wallet"><div><div class="big"><img class="px" data-spr="cash"> <span id="cash">$0</span></div><div class="sub2" id="cashRate"></div></div><div class="nwx">NET WORTH<b id="nw">$0</b></div></div>
+      <div class="box" id="selBox"><div id="selp"></div></div>
+      <div class="box"><h3 title="Keys 1–9, 0 pick a machine. Esc or right-click cancels.">Build</h3><div class="shop" id="shop"></div></div>
+      <div class="box"><h3>Goods</h3><table id="res"></table></div>
     </div>
     <div class="col2">
       <div class="box" id="lbBox"><h3>Leaderboard</h3><table id="lb"></table></div>
@@ -141,9 +146,9 @@ button.on{background:var(--red);border-color:var(--red);color:#fff}
         <div class="row" style="margin-top:4px">Heist steals 8% of <select id="heistRes"></select></div>
         <div id="sabMsg" class="help" style="margin-top:4px"></div>
         <div id="incoming" style="margin-top:6px"></div></div>
-      <div class="box" id="ctBox"><h3>Contract</h3><div id="ct"></div></div>
+      <div class="box" id="ctBox"><h3 title="If a contract fails, anyone below a fair share pays half the gap to those who gave theirs, and contributors get half their goods back.">Contract</h3><div id="ct"></div></div>
       <div class="box" id="tradeBox">
-        <h3>Crystal Exchange <small>(shared by everyone · buying pushes the price up, selling pulls it down)</small></h3>
+        <h3 title="Shared by everyone: buying pushes the price up, selling pulls it down.">Crystal Exchange</h3>
         <div id="exInfo"></div>
         <div id="exBtns" class="row" style="margin-top:6px"></div>
         <div id="tradeErr" class="neg" style="font-size:12px;margin-top:4px"></div>
@@ -587,8 +592,9 @@ async function failContract(id){
 }
 function renderContract(){
   const c=room.contract, el=$('ct');
-  const nx=room.nextCt, nextLine=nx&&nx.at>now()?`<div class="row" style="margin-top:4px"><span class="cy">NEXT:</span> ${RICON[nx.good]} <b>${RNAME[nx.good]}</b> <span class="help">in ${Math.ceil((nx.at-now())/1000)}s · start stockpiling</span></div>`:'';
-  if(!c){ const t=(now()-room.startAt)/1000; el.innerHTML=(nextLine||`<span class="help">First contract arrives at ${Math.floor(CT_FIRST/60)}:${String(CT_FIRST%60).padStart(2,'0')} into the match${t>0&&t<CT_FIRST?` (in ${Math.ceil(CT_FIRST-t)}s)`:''}.</span>`); return; }
+  const nx=room.nextCt, nextLine=nx&&nx.at>now()?`<div class="row" style="margin-top:4px"><span class="cy">NEXT:</span> ${RICON[nx.good]} <b>${RNAME[nx.good]}</b> <span class="help">in ${Math.ceil((nx.at-now())/1000)}s</span></div>`:'';
+  $('ctBox').classList.toggle('quiet',!c&&!nextLine);
+  if(!c){ const t=(now()-room.startAt)/1000; el.innerHTML=(nextLine||`<span class="help">First one in ${fmtClock(Math.max(0,CT_FIRST-t))}</span>`); return; }
   const mine=goodsValue((c.contrib||{})[ME]), tot=Object.values(c.contrib||{}).reduce((a,g)=>a+goodsValue(g),0);
   const left=Math.max(0,Math.ceil((c.deadline-now())/1000));
   const head=c.status==='open'?`<b>${esc(c.client)}</b> · <b class="${left<20?'neg':''}">${left}s</b> · pays <b>$${fmt(c.reward)}</b>`
@@ -600,7 +606,7 @@ function renderContract(){
       ${c.status==='open'?`<button data-act="give" data-r="${r}" ${can?'':'disabled'}>Give</button>`:''}</div>`; }).join('');
   const share=tot?`Your share: ${Math.round(mine/tot*100)}% (≈ $${fmt(c.reward*mine/tot)})`:'Nobody has contributed yet.';
   const exl=c.exclusive?`<div class="help">${px('rights')} Exclusive to <b class="${c.exclusive===ME?'me':''}">${esc(room.players[c.exclusive]?room.players[c.exclusive].name:'?')}</b>: only they can deliver; only they take the penalty if it fails.</div>`:'';
-  el.innerHTML=`${head}${exl}${rows}${c.status!=='open'?nextLine:''}<div class="help">${c.status==='open'?share+` · Fair share: $${fmt((c.needV||0)/Math.max(1,Object.keys(room.players||{}).length))}. If it fails, anyone below a fair share pays ${CT_FINE*100}% of the gap to those who gave theirs, and contributors get half their goods back.`:'Next contract soon.'}</div>`;
+  el.innerHTML=`${head}${exl}${rows}${c.status!=='open'?nextLine:''}<div class="help">${c.status==='open'?share+` · Fair share $${fmt((c.needV||0)/Math.max(1,Object.keys(room.players||{}).length))}`:''}</div>`;
 }
 
 
@@ -814,7 +820,8 @@ function renderSabotage(){
   if(key!==lastPlayersKey){ const v=sel.value; lastPlayersKey=key; sel.innerHTML=others.map(([id,p])=>`<option value="${id}">${esc(p.name)}</option>`).join(''); if(v) sel.value=v; }
   if(!$('heistRes').options.length) $('heistRes').innerHTML=RES.map(r=>`<option value="${r}">${RNAME[r]}</option>`).join('');
   const open=sabOpenIn(), uid=sel.value, why=sabTargetBlock(uid);
-  $('sabOpen').textContent=open>0?`(opens in ${Math.ceil(open)}s)`:'';
+  $('sabOpen').textContent=open>0?`(opens in ${fmtClock(open)})`:'';
+  $('sabBox').classList.toggle('quiet',open>0); for(const el of $('sabBox').children) if(el.tagName!=='H3') el.style.display=open>0?'none':'';
   $('sabTstat').textContent=uid?(why?why:`net worth $${fmt(tgtNw(uid))}`):'';
   const dis=k=>(open>0||!!why||S.cash<sabPrice(k,uid)||S.over)?'disabled':'';
   $('sabBtns').innerHTML=`<div class="shop">${['b1','b4','bl','radar'].map(k=>`<button data-act="aim" data-k="${k}" ${dis(k)} title="${SABS[k].d}"><span>${px(SABS[k].spr)} ${SABS[k].n}</span><b>$${fmt(sabPrice(k,uid))}</b></button>`).join('')}
@@ -1036,22 +1043,23 @@ function render(){
   else if(inLaunch()){ lb.textContent=`GRAND LAUNCH! ROCKETS + STARSHIPS x${LAUNCH_MULT} · FACTORIES AT FULL VALUE`; lb.className='live'; }
   else if(toL<=30){ lb.textContent=`GRAND LAUNCH IN ${Math.ceil(toL)}s`; lb.className=''; }
   else { lb.textContent=''; lb.className=''; }
-  $('cash').textContent='$'+fmt(S.cash);
-  $('cashRate').textContent=`(${S.cashRate>=0?'+':''}${fmt(S.cashRate)}/s)`;
+  $('cash').textContent='$'+fmt(S.cash); $('cashH').textContent='$'+fmt(S.cash);
+  $('cashRate').textContent=`${S.cashRate>=0?'+':''}$${fmt(S.cashRate)}/s`;
   $('nw').textContent='$'+fmt(netWorth());
-  $('res').innerHTML=`<tr><td></td><td class="r"><small>stock</small></td><td class="r"><small>net/s</small></td><td class="r"><small>price</small></td><td></td><td class="r"><small>auto</small></td></tr>`+RES.map(r=>{
+  $('res').innerHTML=`<tr><td></td><td class="r"><small>have</small></td><td class="r"><small>/s</small></td><td class="r"><small>sells</small></td><td></td><td class="r"><small title="Sell automatically as it is made">auto</small></td></tr>`+RES.filter(r=>r==='ore'||r==='ice'||S.stock[r]>=0.05||Math.abs(S.rate[r])>0.005).map(r=>{
     const rt=S.rate[r], p=sellPrice(r), dis=S.stock[r]<1?'disabled':'';
     return `<tr><td>${RICON[r]} ${RNAME[r]}</td><td class="r">${fmt(S.stock[r])}</td>
       <td class="r ${rt>0.01?'pos':rt<-0.01?'neg':''}">${rt>=0?'+':''}${rt.toFixed(1)}</td><td class="r">$${p.toFixed(p%1?2:0)}</td>
-      <td class="r"><button data-act="sellr" data-r="${r}" data-f="0.5" ${dis}>½</button> <button data-act="sellr" data-r="${r}" data-f="1" ${dis}>All</button></td>
-      <td class="r">${false?`<button data-act="buyx" ${S.cash<SOLO_RARE_PRICE*10?'disabled':''} title="Solo Exchange: buy 10 for $${SOLO_RARE_PRICE*10}">+10</button> `:''}${r==='crystal'?'<small class="help">see Exchange</small>':`<button data-act="auto" data-r="${r}" class="${S.auto[r]?'on':''}">${S.auto[r]?'ON':'off'}</button>`}</td></tr>`;
+      <td class="r"><button data-act="sellr" data-r="${r}" data-f="1" ${dis} title="Sell all">Sell</button></td>
+      <td class="r">${false?`<button data-act="buyx" ${S.cash<SOLO_RARE_PRICE*10?'disabled':''} title="Solo Exchange: buy 10 for $${SOLO_RARE_PRICE*10}">+10</button> `:''}${r==='crystal'?'<small class="help">Exch.</small>':`<button data-act="auto" data-r="${r}" class="${S.auto[r]?'on':''}">${S.auto[r]?'ON':'off'}</button>`}</td></tr>`;
   }).join('');
   const toks=Object.entries(S.tokens).filter(([,n])=>n>0).map(([t])=>`<button data-act="build" data-t="${t}" class="won ${S.mode&&S.mode.build===t?'on':''}" title="${esc(D[t].d)}">WON ${D[t].i} ${D[t].n} <b>won</b></button>`).join('');
   $('shop').innerHTML=toks+shopOrder().map((t,k)=>{ const c=buildCost(t), full=isRareMine(t)&&count(t)>=rareCap();
     if(full) return `<button disabled title="${esc(D[t].d)}"><span>${(k+1)%10}. ${D[t].i} ${D[t].n}</span> <b>max ${rareCap()}</b></button>`;
-    return `<button data-act="build" data-t="${t}" class="${D[t].bp?'bp ':''}${S.mode&&S.mode.build===t?'on':''}" ${S.cash<c?'disabled':''} title="${esc(D[t].d)}"><span>${k<10?(k+1)%10+'.':''} ${D[t].i} ${D[t].n}</span> <b>${SHAPE_NAME[t]?`<i class="shp">${SHAPE_NAME[t]}</i> `:''}$${fmt(c)}</b></button>`; }).join('');
+    const poor=S.cash<c, wait=poor&&S.cashRate>0.05?Math.ceil((c-S.cash)/S.cashRate):0;
+    return `<button data-act="build" data-t="${t}" class="${D[t].bp?'bp ':''}${S.mode&&S.mode.build===t?'on ':''}${poor?'poor':''}" ${poor?'disabled':''} title="${esc(D[t].d)}${SHAPE_NAME[t]?' Shape: '+SHAPE_NAME[t]+'.':''}"><span>${D[t].i} ${D[t].n}</span> <b>$${fmt(c)}${poor?`<small>${wait&&wait<900?'in '+fmtClock(wait):'save up'}</small>`:''}</b></button>`; }).join('');
   const sp=$('selp');
-  if(S.mode&&S.mode.grow!==undefined){ sp.innerHTML=`Tap a highlighted empty cell next to it: the machine grows into it, gains a level and runs ×${GROW_X} faster. Esc cancels.`; if(!S.solo&&room) renderSocial(); return; }
+  if(S.mode&&S.mode.grow!==undefined){ $('selBox').style.display='block'; sp.innerHTML=`Tap a highlighted empty cell next to it: the machine grows into it, gains a level and runs ×${GROW_X} faster. Esc cancels.`; if(!S.solo&&room) renderSocial(); return; }
   const rotB=t=>sizeOf(t)>1?`<button data-act="rot">Rotate (R)</button> `:'';
   if(S.mode&&S.mode.move!==undefined) sp.innerHTML=`${rotB(shapeT(S.mode))}Tap where it should go (5s offline). Big machines: tap once to see the outline, tap the outline to confirm. Esc cancels.`;
   else if(S.mode&&S.mode.build) sp.innerHTML=`${rotB(shapeT(S.mode))}${S.mode.build==='decoy'?`<button data-act="disguise">Looks like: ${D[shapeT(S.mode)].n}</button> `:''}Placing <b>${D[S.mode.build].n}</b>${SHAPE_NAME[shapeT(S.mode)]?` (${SHAPE_NAME[shapeT(S.mode)]} shape)`:''}: ${D[S.mode.build].d}<br><small>${sizeOf(shapeT(S.mode))>1?'Tap once to see the outline, tap the outline to build. ':''}Right-click or Esc to stop.</small>`;
@@ -1062,18 +1070,19 @@ function render(){
       <div class="row"><button data-act="up" ${m.lvl>=maxLv(m)||S.cash<uc?'disabled':''}>${m.lvl>=maxLv(m)?'Max level':`Upgrade $${fmt(uc)} (U)`}</button>
       ${canGrow(m)?`<button data-act="grow" ${S.cash<uc||!growCells(S.sel).length?'disabled':''} title="Upgrade AND take over an empty neighbouring cell: an extra ×${GROW_X} and more neighbours, but it uses space">Expand $${fmt(uc)} (E)</button>`:''}
       <button data-act="move">Move (M)</button><button data-act="sellm">Sell +$${Math.round(m.spent*0.5)}</button></div>`;
-  } else sp.innerHTML='<span class="help">Click a machine to inspect it. Neighbours it touches are outlined in blue.</span>';
+  } else sp.innerHTML='';
+  $('selBox').style.display=sp.innerHTML?'block':'none';
   renderExchange();
   if(!S.solo&&room) renderSocial();
 }
 function renderSocial(){
   const ps=Object.entries(room.players||{}).map(([id,p])=>({id,...p})).sort((a,b)=>(b.nw||0)-(a.nw||0));
-  $('lb').innerHTML=ps.map((p,k)=>`<tr class="${p.id===ME?'me':''}"><td>${k+1}. ${p.planet?PLANETS[p.planet].i:''} ${esc(p.name)}</td><td class="r">$${fmt(p.nw||0)}</td><td class="r"><small>${p.income>=0?'+':''}${fmt(p.income||0)}/s</small></td></tr>`).join('');
+  $('lb').innerHTML=ps.map((p,k)=>`<tr class="${p.id===ME?'me':''}"><td>${k+1}. ${esc(p.name)}${p.id===ME?' <small class="cy">YOU</small>':''}</td><td class="r">$${fmt(p.nw||0)}</td><td class="r"><small>${p.income>=0?'+':''}${fmt(p.income||0)}/s</small></td></tr>`).join('');
   revealMyBid(); settleMySealedBid();
   renderContract(); renderAuction(); renderSabotage(); renderTarget();
   $('pen').textContent=penalized()?`!! CONTRACT FAILED: OUTPUT −${Math.round((1-CT_PENALTY)*100)}% (${Math.ceil((room.penaltyUntil-now())/1000)}s)`:'';
   const log=Object.values(room.log||{}).sort((a,b)=>b.t-a.t).slice(0,8);
-  $('feed').innerHTML=log.map(l=>`<div>${rich(l.m)}</div>`).join('')||'<span class="help">Nothing yet.</span>';
+  $('feed').innerHTML=log.map(l=>`<div>${rich(l.m)}</div>`).join(''); $('feedBox').style.display=log.length?'block':'none';
   if(S.over){ const ob=objectiveResults(ps), fin=ps.map(p=>({...p,tot:(p.nw||0)+((ob[p.id]&&ob[p.id].bonus)||0)})).sort((a,b)=>b.tot-a.tot);
     $('final').innerHTML=fin.map((p,k)=>{ const o=OBJECTIVES[p.obj], r=ob[p.id];
       return `<div class="${p.id===ME?'me':''}" style="margin:4px 0">${['1ST','2ND','3RD'][k]||(k+1)+'TH'} ${p.planet?PLANETS[p.planet].i:''} ${esc(p.name)} — <b>$${fmt(p.tot)}</b>${p.done?'':' <small>(finishing…)</small>'}
