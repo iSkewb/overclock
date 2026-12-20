@@ -28,7 +28,7 @@ button.on{background:var(--red);border-color:var(--red);color:#fff}
 .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .help{color:var(--muted);font-size:17px;line-height:1.2}
 .neg{color:var(--red)}.pos{color:var(--line)}.yel{color:var(--yellow)}.cy{color:var(--cyan)}
-.how div{display:flex;gap:8px;align-items:center;margin:5px 0;font-size:19px}.how img.px{width:26px;height:26px}
+.how div{display:block;margin:6px 0;font-size:19px;line-height:1.5}.how img.px{width:26px;height:26px;vertical-align:middle;margin:0 4px}.how div>img.px:first-child{margin:0 8px 0 0}
 #game{display:none;max-width:1200px;margin:0 auto;padding:0 6px 30px}
 #wrap{display:flex;gap:14px;align-items:flex-start;justify-content:center;flex-wrap:wrap}
 #side{width:340px;max-width:100%}
@@ -87,7 +87,7 @@ header b{color:var(--yellow);font-size:12px}
 
 <div id="lobby">
   <h1>OVERCLOCK</h1>
-  <div class="sub">TERRITORY <span class="yel">PROTOTYPE</span></div>
+  <div class="sub">TERRITORY <span class="yel">MODE</span></div>
   <div class="box how">
     <div><img class="px" data-spr="hq"> Grow out from your base. Every new machine must <b>touch one of yours</b>.</div>
     <div><img class="px" data-spr="mine"> Drills sit <b>on ore</b> <img class="px" data-spr="ore">. Crystal Mines sit on crystal <img class="px" data-spr="crystal">.</div>
@@ -569,7 +569,8 @@ function setPanel(){
 }
 function renderTop(){
   const t=gameT();
-  $('cash').textContent='$'+fmt(E.cash); $('cashH').textContent='$'+fmt(E.cash); $('inc').textContent=`+$${fmt(E.inc)}/s`;
+  const cash=t<0&&!E.cash?START_CASH:E.cash; // map preview: show the starting cash, not $0
+  $('cash').textContent='$'+fmt(cash); $('cashH').textContent='$'+fmt(cash); $('inc').textContent=`+$${fmt(E.inc)}/s`;
   $('crewBar').style.width=Math.max(0,Math.min(1,1-(E.crew-t)/CREW_CD))*100+'%'; $('strBar').style.width=Math.max(0,Math.min(1,1-(E.cd-t)/STRIKE_CD))*100+'%';
   $('time').textContent=mmss(room.len-t); $('youTag').innerHTML=`<span class="chip you" style="--pc:${colOf(ME)}"><i></i>YOU</span>`;
   const ps=Object.entries(room.players||{}).sort((a,b)=>(b[1].nw||0)-(a[1].nw||0));

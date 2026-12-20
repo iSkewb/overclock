@@ -32,10 +32,11 @@ main{display:flex;gap:16px;padding:14px;justify-content:center;flex-wrap:wrap;al
 .cell .ic img.px{width:42px;height:42px}
 .cell.lock{background:repeating-linear-gradient(45deg,#050805 0 5px,#0a120a 5px 10px);border-color:#0d260a;border-style:dashed}.cell.lock .dtag{opacity:.55}
 .cell.lockh{border-color:var(--yellow);border-style:solid;background:#1a1800}.cell .lp{font:8px var(--pixel);color:var(--yellow);opacity:.8}
-@media(max-width:600px){#grid{grid-template-columns:repeat(8,40px);gap:2px;padding:3px}.cell{width:40px;height:40px}.cell .ic img.px{width:26px;height:26px}.cell .st{font-size:10px}.cell .lp{font-size:6px}
+@media(max-width:600px){#grid{grid-template-columns:repeat(8,40px);gap:2px;padding:3px}.cell{width:40px;height:40px}.cell .ic img.px{width:26px;height:26px}.cell .st{font-size:10px}.cell .lp{font-size:6px}.dtag{font-size:5px}.cell .st{font-size:8px;max-width:36px}.cell .lv{font-size:6px}#auc{padding:8px 10px}
  #tgtGrid{grid-template-columns:repeat(8,36px)}.tc{width:36px;height:36px}.tc img.px{width:24px;height:24px}#tgt .box{width:auto}}
 .cell .lv{position:absolute;top:2px;right:4px;font:8px var(--pixel);color:var(--muted)}
-.cell .st{font-size:15px;color:var(--muted);text-align:center;margin-top:2px;min-height:14px;line-height:1}
+.cell .st{font-size:13px;color:var(--muted);text-align:center;margin-top:2px;min-height:14px;line-height:1;white-space:nowrap;max-width:58px;overflow:hidden;text-overflow:ellipsis}
+.cell.mach .dtag{top:5px;bottom:auto;left:5px;font-size:0;width:7px;height:7px;background:var(--yellow)}.cell.mach.dep-vent .dtag{background:#ff8a00}
 .cell .st img.px{width:12px;height:12px}
 .cell.dep-vein{background:#2a2200}.cell.dep-vent{background:#2a1000}.cell.dep-crater{background:repeating-linear-gradient(45deg,#111 0 6px,#1c1c1c 6px 12px);cursor:not-allowed}
 .dtag{position:absolute;bottom:2px;left:3px;font:7px var(--pixel);color:var(--yellow)}.dep-vent .dtag{color:#ff8a00}.dep-crater .dtag{color:#777}
@@ -51,6 +52,7 @@ main{display:flex;gap:16px;padding:14px;justify-content:center;flex-wrap:wrap;al
 .shp{font-style:normal;color:var(--cyan);font-size:7px}
 .cell.bad .st{color:var(--red)}.cell.can:hover{background:#0b2a06}
 .col1{width:440px}.col2{width:350px}
+@media(min-width:1000px) and (max-width:1399px){#grid{grid-template-columns:repeat(8,54px);gap:3px;padding:4px}.cell{width:54px;height:54px}.cell .ic img.px{width:34px;height:34px}.cell .st{font-size:11px;max-width:50px}.col1{width:400px}.col2{width:330px}main{gap:10px;padding:10px}}
 .box{background:var(--panel);border:2px solid var(--line);padding:10px;margin-bottom:12px;box-shadow:4px 4px 0 var(--dim)}
 .box h3{margin:0 0 10px;font-size:10px;letter-spacing:1px;color:var(--line)}
 .box h3 small{font-family:var(--term);font-size:15px;color:var(--muted);letter-spacing:0}
@@ -63,7 +65,7 @@ button:hover:not(:disabled){background:var(--white);color:#000}
 button:disabled{opacity:.3;cursor:default}
 button.on{background:var(--red);border-color:var(--red);color:#fff}
 .shop{display:grid;grid-template-columns:1fr 1fr;gap:6px}.shop button{text-align:left;display:flex;align-items:center;gap:5px;min-width:0;font-size:8px;padding:5px 6px}.shop button span{display:flex;align-items:center;gap:5px;min-width:0}
-.shop button b{margin-left:auto;color:var(--yellow);white-space:nowrap;flex:none;text-align:right}.shop button span{overflow:hidden;white-space:nowrap}
+.shop button b{margin-left:auto;color:var(--yellow);white-space:nowrap;flex:none;text-align:right}.shop button span{overflow:hidden;white-space:normal;line-height:1.3}
 .shop button.poor{opacity:.6}.shop button.poor b{color:var(--red)}.shop button b small{display:block;font:7px var(--pixel);color:var(--muted)}
 #wallet{display:flex;align-items:center;gap:14px;border-color:var(--yellow)}#wallet .big{font:24px var(--pixel);color:var(--yellow)}#wallet .big img.px{width:30px;height:30px}
 #wallet{flex-wrap:wrap}#upBest{order:3;flex-basis:100%;font-size:9px;padding:5px 8px;display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}#upBest img.px{width:20px;height:20px}#upBest b{color:var(--yellow)}
@@ -95,6 +97,7 @@ button.on{background:var(--red);border-color:var(--red);color:#fff}
 .inc{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:17px;border-bottom:1px dashed var(--dim);padding:2px 0}
 #over{position:fixed;inset:0;background:#000d;display:none;align-items:center;justify-content:center}
 #over .box{padding:24px;min-width:340px;font-size:20px}#over h2{color:var(--red);font-size:22px}
+@media(max-width:600px){.dtag{font-size:5px}#auc{padding:8px 10px}#over .box{min-width:0;margin:0 10px}}
 </style>
 </head>
 <body>
@@ -107,7 +110,7 @@ button.on{background:var(--red);border-color:var(--red);color:#fff}
   <a href="https://iskewb.github.io/game-night/guides/overclock.html" target="_blank" rel="noopener" style="display:inline-block;margin-bottom:12px;color:var(--yellow);font-family:'Press Start 2P',monospace;font-size:10px">HOW TO PLAY ?</a>
   <a href="territory.html" style="display:inline-block;margin:0 0 12px 14px;color:var(--cyan);font-family:'Press Start 2P',monospace;font-size:10px">NEW: TERRITORY MODE &gt;</a>
   <div id="modeNote" class="note" style="display:none"></div>
-  <div class="box">
+  <div class="box" id="joinBox">
     <div class="row"><input id="nameIn" placeholder="Your name" maxlength="14"></div><br>
     <div class="row">
       <button data-act="create" class="on">Create room</button>
@@ -473,9 +476,12 @@ function tick(dt){
     for(const [r,q] of Object.entries(inp)){ S.stock[r]-=make*q; delta[r]-=make*q; }
     S.stock[d.out]+=make; delta[d.out]+=make; if(t==='ship') stat('ships',make);
   }
-  const used=new Set(); for(let i=0;i<g.length;i++){ const m=g[i]; if(m&&D[m.type].k==='proc') Object.keys(procInp(m.type)).forEach(r=>used.add(r)); }
-  if(!S.solo&&room){ const nx=room.nextCt, c=room.contract; if(nx&&nx.at>now()) used.add(nx.good); if(c&&c.status==='open') (c.accept||[]).forEach(r=>used.add(r)); } // AUTO holds goods a contract wants
-  for(const r of RES) if(S.auto[r]===true||(S.auto[r]==='smart'&&!used.has(r))){ const q=S.stock[r]; if(q>0){ S.cash+=q*sellPrice(r); S.stock[r]=0; delta[r]-=q; } }
+  // AUTO ('smart') keeps a ~20 s buffer of what your RUNNING processors eat and sells the rest; it holds everything a contract wants
+  const keep={}, hold=new Set(); for(let i=0;i<g.length;i++){ const m=g[i]; if(!m||D[m.type].k!=='proc') continue; const sp=info(i).s; if(!sp) continue;
+    for(const [r,q] of Object.entries(procInp(m.type))) keep[r]=(keep[r]||0)+D[m.type].r*sp*q*AUTO_BUF; }
+  if(!S.solo&&room){ const nx=room.nextCt, c=room.contract; if(nx&&nx.at>now()) hold.add(nx.good); if(c&&c.status==='open') (c.accept||[]).forEach(r=>hold.add(r)); }
+  for(const r of RES){ if(S.auto[r]!==true&&(S.auto[r]!=='smart'||hold.has(r))) continue;
+    const q=S.auto[r]===true?S.stock[r]:S.stock[r]-(keep[r]||0); if(q>0){ S.cash+=q*sellPrice(r); S.stock[r]-=q; delta[r]-=q; } }
   RES.forEach(r=>S.rate[r]=S.rate[r]*0.95+delta[r]/dt*0.05);
   S.cashRate=S.cashRate*0.95+(S.cash-cash0)/dt*0.05;
 }
@@ -761,6 +767,10 @@ function renderAuction(){
   const recent=a&&(a.status==='open'||a.status==='reveal'||now()<a.end+5000+(a.sealed?AU_REVEAL*1000:0));
   if(!a||!recent||S.over){ box.style.display='none'; return; }
   box.style.display='block'; const L=LOTS[a.lot];
+  { // dock under the board when there's room there, so it doesn't cover the shop and goods; otherwise bottom-centre
+    const gr=$('grid').getBoundingClientRect(), h=box.offsetHeight||170, fits=innerWidth>=1000&&gr.bottom+h+24<innerHeight;
+    const st=fits?{left:gr.left+'px',transform:'none',width:Math.max(420,gr.width-38)+'px'}:{left:'50%',transform:'translateX(-50%)',width:Math.min(580,innerWidth-24)+'px'};
+    for(const k in st) if(box.style[k]!==st[k]) box.style[k]=st[k]; }
   const left=Math.max(0,(a.end-now())/1000);
   const what=a.lot==='cache'?`${2*a.qty} ${RICON.crystal}`:L.d;
   if(a.status==='reveal'){ $('aucInfo').innerHTML=`<span class="cy">OPENING SEALED BIDS...</span> ${L.i} <b>${L.n}</b>`; $('aucLive').innerHTML=''; $('aucSealed').style.display='none'; return; }
@@ -793,12 +803,13 @@ const FIREWALL_F = 0.015, REVEAL_F = 0.01, SAB_FLOOR = 50; // balance v4
 // idle cash, so attacks got pricier while doing the same damage). A landed blockade pays the attacker LOOT of the output the
 // target loses (estimated from the struck machines' share of what the target has invested), capped at LOOT_CAP of the price.
 const LOOT = 0.5, LOOT_CAP = 0.8;
+const AUTO_BUF = 20; // seconds of input that AUTO keeps for your running processors
 // heist/embargo: price = f × the TARGET's net worth; blockades/radar: s × the target's income per second (the leader is the most expensive to hit)
 const SABS={
-  b1:   {n:'Blockade 1×1', s:2, spr:'target', d:`Knock one cell offline for ${BLOCK_DUR}s. You pocket half the output they lose.`},
-  b4:   {n:'Blockade 2×2', s:4, spr:'target', d:`Knock a 2×2 area offline for ${BLOCK_DUR}s. You pocket half the output they lose.`},
-  bl:   {n:'Blockade line',s:5,  spr:'target', d:`Knock a whole row or column offline for ${LINE_DUR}s. You pocket half the output they lose.`},
-  radar:{n:'Radar 3×3',    s:2, spr:'radar',  d:'Reveal what is in a 3×3 area without damaging it.'},
+  b1:   {n:'Blockade 1×1', sh:'1×1', s:2, spr:'target', d:`Knock one cell offline for ${BLOCK_DUR}s. You pocket half the output they lose.`},
+  b4:   {n:'Blockade 2×2', sh:'2×2', s:4, spr:'target', d:`Knock a 2×2 area offline for ${BLOCK_DUR}s. You pocket half the output they lose.`},
+  bl:   {n:'Blockade line', sh:'Line',s:5,  spr:'target', d:`Knock a whole row or column offline for ${LINE_DUR}s. You pocket half the output they lose.`},
+  radar:{n:'Radar 3×3', sh:'Radar',    s:2, spr:'radar',  d:'Reveal what is in a 3×3 area without damaging it.'},
   heist:{n:'Heist',        f:0.01,  spr:'heist',  d:`Steal ${HEIST*100}% of one resource.`},
   embargo:{n:'Embargo',    f:0.007, spr:'embargo',d:`Lock them out of the Crystal Exchange for ${EMBARGO}s (auto-buy and auto-sell too).`},
 };
@@ -886,9 +897,9 @@ function renderSabotage(){
   $('sabBox').classList.toggle('quiet',open>0); for(const el of $('sabBox').children) if(el.tagName!=='H3') el.style.display=open>0?'none':'';
   $('sabTstat').textContent=uid?(why?why:`net worth $${fmt(tgtNw(uid))}`):'';
   const dis=k=>(open>0||!!why||S.cash<sabPrice(k,uid)||S.over)?'disabled':'';
-  setHTML($('sabBtns'),`<div class="shop">${['b1','b4','bl','radar'].map(k=>`<button data-act="aim" data-k="${k}" ${dis(k)} title="${SABS[k].d}"><span>${px(SABS[k].spr)} ${SABS[k].n}</span><b>$${fmt(sabPrice(k,uid))}</b></button>`).join('')}
+  setHTML($('sabBtns'),`<div class="shop">${['b1','b4','bl','radar'].map(k=>`<button data-act="aim" data-k="${k}" ${dis(k)} title="${SABS[k].n}: ${SABS[k].d}"><span>${px(SABS[k].spr)} ${SABS[k].sh}</span><b>$${fmt(sabPrice(k,uid))}</b></button>`).join('')}
     ${['heist','embargo'].map(k=>`<button data-act="sab" data-k="${k}" ${dis(k)} title="${SABS[k].d}"><span>${px(SABS[k].spr)} ${SABS[k].n}</span><b>$${fmt(sabPrice(k,uid))}</b></button>`).join('')}
-    <button data-act="firewall" ${open>0||S.cash<firewallPrice()||S.over?'disabled':''} title="Blocks the next sabotage aimed at you."><span>${px('firewall')} Firewall ×${S.firewall}</span><b>$${fmt(firewallPrice())}</b></button></div>`);
+    <button data-act="firewall" ${open>0||S.cash<firewallPrice()||S.over?'disabled':''} title="Blocks the next sabotage aimed at you."><span>${px('firewall')} Firewall${S.firewall?' ×'+S.firewall:''}</span><b>$${fmt(firewallPrice())}</b></button></div>`);
   $('sabMsg').innerHTML=[S.sabMsg&&now()-S.sabMsg.t<8000?esc(S.sabMsg.m):'', embargoed()?`<span class="neg">You are embargoed: no trading for ${Math.ceil((S.embargoUntil-now())/1000)}s.</span>`:'', now()<S.immuneUntil?`<span class="cy">You are immune for ${Math.ceil((S.immuneUntil-now())/1000)}s.</span>`:''].filter(Boolean).join('<br>');
   $('incoming').innerHTML=S.attacks.length?'<div class="help">Attacks on you:</div>'+S.attacks.map(a=>`<div class="inc"><span>${esc(a.txt)} · <b>${a.revealed?`<span class="neg">${esc(a.fromName)}</span>`:'???'}</b></span>${a.revealed?'':`<button data-act="reveal" data-id="${a.id}" ${S.cash<revealPrice()?'disabled':''}>Reveal $${fmt(revealPrice())}</button>`}</div>`).join(''):'';
 }
@@ -1017,7 +1028,7 @@ function beginMatch(picks,len){
   NET.update(`${DB_ROOT}rooms/${ROOM}`,up);
 }
 function onRoom(){
-  $('roomBox').style.display='block'; $('roomCode').textContent=ROOM;
+  $('roomBox').style.display='block'; $('roomCode').textContent=ROOM; $('joinBox').style.display='none'; // in a room: hide create/join so nobody makes a second room by accident
   const ps=Object.entries(room.players||{}).sort((a,b)=>a[1].joinedAt-b[1].joinedAt);
   $('plist').innerHTML=ps.map(([id,p])=>`<div>${id===room.host?'<span class="yel">HOST</span>':'<span class="help">P'+(ps.findIndex(x=>x[0]===id)+1)+'</span>'} <span class="${id===ME?'me':''}">${esc(p.name)}</span></div>`).join('')+`<div class="help">${ps.length}/6 players · share the code with friends</div>`;
   const host=room.host===ME;
@@ -1154,7 +1165,7 @@ function render(){
     c.title=dep?DEPOSITS[dep].n+': '+DEPOSITS[dep].d:'';
     if(i!==k){ c.innerHTML=depTag; continue; }
     const sp=['ext','proc'].includes(D[m.type].k)?`${Math.round(f.s*100)}%`:'';
-    c.innerHTML=`${depTag}<span class="lv">L${m.lvl}</span><span class="ic">${D[m.type].i}</span><span class="st">${f.st||sp}</span>`;
+    c.innerHTML=`${depTag}<span class="lv">L${m.lvl}</span><span class="ic">${D[m.type].i}</span><span class="st">${f.st==='no supplier'?'no input':(f.st||sp)}</span>`;
   }
   const pre=!S.solo&&now()<S.startAt;
   const left=pre?0:Math.max(0,S.length-S.t);
@@ -1344,7 +1355,7 @@ function startStars(){
 // Test hook: in LOCAL test mode only (no Firebase), expose internals for automated multi-tab tests.
 function exposeForTests(){ const g={S:()=>S,room:()=>room,ROOM:()=>ROOM,ME:()=>ME,NET:()=>NET};
   for(const [k,f] of Object.entries(g)) Object.defineProperty(window,k,{get:f,configurable:true});
-  Object.assign(window,{endGame,draftPick,buyLand,locked,landPrice,STRIPS,clickCell,info,foreignRare,rp,now,upgrade,count,upCost,PLANETS,TRAITS,DEPOSITS,netWorth,tick,advance,buildCost,maxLv,finalStats,reindex,procInp}); }
+  Object.assign(window,{ROOMP:()=>`${DB_ROOT}rooms/${ROOM}`,endGame,draftPick,buyLand,locked,landPrice,STRIPS,clickCell,info,foreignRare,rp,now,upgrade,count,upCost,PLANETS,TRAITS,DEPOSITS,netWorth,tick,advance,buildCost,maxLv,finalStats,reindex,procInp}); }
 // ============ BOOT ============
 applySkin();
 try{ $('nameIn').value=localStorage.getItem('oc_name')||''; }catch(e){}
