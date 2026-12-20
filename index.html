@@ -40,6 +40,12 @@ main{display:flex;gap:16px;padding:14px;justify-content:center;flex-wrap:wrap;al
 .cell.dep-vein{background:#2a2200}.cell.dep-vent{background:#2a1000}.cell.dep-crater{background:repeating-linear-gradient(45deg,#111 0 6px,#1c1c1c 6px 12px);cursor:not-allowed}
 .dtag{position:absolute;bottom:2px;left:3px;font:7px var(--pixel);color:var(--yellow)}.dep-vent .dtag{color:#ff8a00}.dep-crater .dtag{color:#777}
 #traitBadge{color:var(--cyan);font-size:10px;cursor:help}
+.draft{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin:10px 0}
+.tcard{display:flex;flex-direction:column;gap:6px;text-align:left;padding:10px;font-size:9px;line-height:1.5;position:relative;min-height:150px}
+.tcard b{color:var(--cyan);font-size:10px}.tcard span{color:var(--white);font-family:inherit}.tcard em{color:var(--yellow);font-style:normal;margin-top:auto}
+.tcard.mine{border-color:var(--yellow)}.tcard.taken{opacity:.45}.tcard i{position:absolute;top:8px;right:8px;color:var(--yellow);font-style:normal}
+.tcard:disabled{cursor:default}
+.draft .tcard:hover:not(:disabled){background:#0c2a0c;color:var(--white)}
 .cell.mach{background:#123a0b;border-color:#2f7a1f}
 .cell.nb{border-color:var(--cyan)}.cell.sel{border-color:var(--yellow)}.cell.off{opacity:.4}.cell.ghost{outline:3px dashed var(--cyan);outline-offset:-6px;background:#062a2a}.cell.gbad{outline:3px dashed var(--red);outline-offset:-6px}
 .shp{font-style:normal;color:var(--cyan);font-size:7px}
@@ -121,6 +127,7 @@ button.on{background:var(--red);border-color:var(--red);color:#fff}
       <select id="lenSel"><option value="600">10 min</option><option value="900" selected>15 min</option><option value="1200">20 min</option></select>
       <button data-act="start">Start game</button></div>
     <div id="waitMsg" class="help">Waiting for the host to start…</div>
+    <div id="draftBox" style="display:none"></div>
   </div>
   <div class="box help">
     Each player builds a rocket factory on the same kind of world. Starship Yards burn <img class="px" data-spr="crystal"> crystals: mine your own, and buy or sell the rest on the shared <b>Exchange</b>, where every player's buying and selling moves the price. The last 90 seconds are the <b>Grand Launch</b>: rockets and starships sell for 1.5× and factories (and land) count at full value. Out of space? Click the striped border to buy more land. Highest net worth when time runs out wins.
@@ -168,7 +175,7 @@ button.on{background:var(--red);border-color:var(--red);color:#fff}
 <div id="auc"><div id="aucInfo"></div><div id="aucLive" class="row" style="margin-top:8px"></div>
   <div id="aucSealed" class="row" style="margin-top:8px">Your sealed bid $<input id="sbid" type="number" min="1"><button data-act="sbid">Submit / raise</button><span id="aucErr" class="neg"></span></div></div>
 <div id="tgt"><div class="box"><h3 id="tgtTitle"></h3><div class="row" id="tgtCtl"></div><div id="tgtGrid"></div><div class="help" id="tgtHelp"></div></div></div>
-<div id="over"><div class="box"><h2 style="margin-top:0">Time!</h2><div id="final"></div><br><button data-act="home">Back to lobby</button></div></div>
+<div id="over"><div class="box"><h2 style="margin-top:0">Time!</h2><div id="final"></div><br><div class="row"><button data-act="again" id="againBtn">Rematch in this room</button><button data-act="home">Leave</button></div></div></div>
 
 <script type="module">
 // Runs as a module: the game's variables are not reachable from the browser console (casual cheating like S.cash=1e9).
@@ -256,8 +263,16 @@ const TRAITS = {
   wright:{n:'Shipwright Guild', d:'Your starships need 1 rare instead of 2, but Starship Yards cost 50% more.'},
   minds: {n:'Machine Minds',    d:'AI Cores also reach diagonal neighbours (+30% each instead of +40%).'},
   land:  {n:'Crater Rights',    d:'You can build one-cell machines on craters.'},
-  hub:   {n:'Trade Hub',        d:'Everything you sell (except crystals on the Exchange) earns 4% more. Small, but it compounds all match.'},
+  hub:   {n:'Trade Hub',        d:'Everything you sell (except crystals on the Exchange) earns 2% more. Small, but it compounds all match.'},
 };
+// Trait draft (Dec 2026): before each match players pick a trait in turn (last place in the previous match picks first,
+// newcomers before them). Each trait brings a starter kit of free machines (or cash), so openings differ from second one.
+// Kit sizes come from sim/footprint.js '{"trait":"x","start":50+kit value}'.
+const DRAFT_SECS = 12;
+const KITS = {belt:{cmine:1}, solar:{gen:2,mine:1}, lowg:{smelter:1,fab:1}, wright:{asm:1}, minds:{cooler:1}, land:{}, hub:{cash:120}};
+// sim (6 grids, greedy bot, noisy ±20% per grid): vs no trait + $120 kit: Rare Belt -1%, Machine Minds -1%, Trade Hub(+2%) +7%,
+// Crater Rights (no kit) +17%, Low Gravity -5%, Solar Belt -12%, Shipwright -11%. Slightly strong picks go to last place first.
+const kitText=t=>Object.entries(KITS[t]||{}).map(([k,v])=>k==='cash'?`$${v}`:`${v>1?v+'× ':''}${D[k].n}`).join(' + ');
 // Grid deposits (random per player, per match): rich veins boost extractors, vents boost processors, craters can't be built on.
 const DEPOSITS = {vein:{n:'Rich vein',k:3,d:'Drills, Harvesters and rare mines here produce +60%.'}, vent:{n:'Thermal vent',k:2,d:'Foundries, Electrolyzers and Yards here run +40%.'}, crater:{n:'Crater',k:2,d:'Nothing can be built here.'}};
 function seededRand(seed){ let x=seed>>>0||1; return ()=>((x=Math.imul(x^x>>>15,2246822507)^Math.imul(x^x>>>13,3266489909),(x^=x>>>16)>>>0)/4294967296); }
@@ -440,7 +455,7 @@ function ringsNear(i){ let n=0; const mine=cellsOf(i);
 function boostX(i){ return (1+0.6*adj(i,['fusion']))*(1+0.2*ringsNear(i))*(S.globalMult||1); }
 function driverMult(){ let b=1; for(let i=0;i<S.grid.length;i++) if(S.grid[i]&&S.grid[i].type==='driver'&&on(i)) b=Math.max(b,info(i).s); return b; }
 function spaceportMult(){ let b=1; for(let i=0;i<S.grid.length;i++) if(S.grid[i]&&S.grid[i].type==='market'&&on(i)) b=Math.max(b,info(i).s); return b; }
-const sellPrice=r=>r==='crystal'?exPrice()*(1-EX_SPREAD):PRICE[r]*(PROCESSED.includes(r)?spaceportMult():1)*(r==='ore'||r==='ice'?driverMult():1)*(S.saleBonus||1)*(S.trait==='hub'&&r!=='crystal'?1.04:1)*(inLaunch()&&(r==='rocket'||r==='starship')?LAUNCH_MULT:1);
+const sellPrice=r=>r==='crystal'?exPrice()*(1-EX_SPREAD):PRICE[r]*(PROCESSED.includes(r)?spaceportMult():1)*(r==='ore'||r==='ice'?driverMult():1)*(S.saleBonus||1)*(S.trait==='hub'&&r!=='crystal'?1.02:1)*(inLaunch()&&(r==='rocket'||r==='starship')?LAUNCH_MULT:1);
 
 function tick(dt){
   S.t+=dt;
@@ -490,7 +505,7 @@ function buyLand(){ const k=S.landSel; if(k==null||S.land[k]) return; const p=la
   S.cash-=p; S.landSpent=(S.landSpent||0)+p; S.land[k]=true; S.landSel=null; }
 function placeCells(t,cells){ const mode=S.mode, a=cells[0], rot=mode.rot||0;
   if(mode.move!==undefined){ const src=mode.move, m=S.grid[src]; S.grid[src]=null; m.cells=cells; m.rot=rot; m.off=S.t+5; S.grid[a]=m; reindex(); S.sel=a; S.mode=null; return; }
-  if(D[t].unique){ if((S.tokens[t]||0)>0){ S.tokens[t]--; S.grid[a]={type:t,lvl:1,off:0,spent:0,cells,rot}; reindex(); S.mode=null; } return; }
+  if(D[t].unique||(S.tokens[t]||0)>0){ if((S.tokens[t]||0)>0){ S.tokens[t]--; S.grid[a]={type:t,lvl:1,off:0,spent:0,cells,rot}; reindex(); S.mode=null; } return; }
   const c=buildCost(t); if(isRareMine(t)&&count(t)>=rareCap()) return;
   if(S.cash>=c){ S.cash-=c; S.grid[a]={type:t,lvl:1,off:0,spent:c,cells,rot}; if(t==='decoy') S.grid[a].fake=mode.fake||'ship'; reindex(); mode.at=-1; } }
 function disguise(){ if(S.mode&&S.mode.build==='decoy'){ S.mode.fake=DECOY_AS[(DECOY_AS.indexOf(S.mode.fake||'ship')+1)%DECOY_AS.length]; S.mode.at=-1; } }
@@ -960,13 +975,44 @@ function enterRoom(code,name,resumeUid){
     room=val||{}; onRoom();
   });
 }
+let wantLobby=null; // startAt of the match we just left for a rematch (so onRoom doesn't reopen it)
 function startMatch(){
-  if(!room||room.host!==ME) return;
-  const ids=Object.keys(room.players).sort(()=>Math.random()-0.5), up={state:'play',startAt:now()+4000,length:+$('lenSel').value};
-  const tr=Object.keys(TRAITS).sort(()=>Math.random()-0.5);
+  if(!room||room.host!==ME||room.state==='draft') return;
+  const ids=Object.keys(room.players), last=id=>{ const p=room.players[id]; return p.done&&p.nw!=null?p.nw:-1; }, rnd={};
+  ids.forEach(id=>rnd[id]=Math.random());
+  const order=ids.slice().sort((a,b)=>(last(a)-last(b))||(rnd[a]-rnd[b])); // lowest net worth last match picks first
+  const pool=Object.keys(TRAITS).sort(()=>Math.random()-0.5).slice(0,Math.min(Object.keys(TRAITS).length,ids.length+2));
+  NET.update(`${DB_ROOT}rooms/${ROOM}`,{state:'draft',draft:{order,pool,turn:0,until:now()+DRAFT_SECS*1000,len:+$('lenSel').value,id:Math.random().toString(36).slice(2,8)}});
+}
+function draftPick(t){ const d=room&&room.draft; if(!d||room.state!=='draft'||d.order[d.turn]!==ME) return;
+  if(!d.pool.includes(t)||Object.values(d.picks||{}).includes(t)) return;
+  NET.update(`${DB_ROOT}rooms/${ROOM}`,{[`draft/picks/${ME}`]:t,'draft/turn':d.turn+1,'draft/until':now()+DRAFT_SECS*1000}); }
+let draftBegun=null;
+function goLobby(){ wantLobby=S.startAt; S=null; $('over').style.display='none'; $('game').style.display='none'; $('lobby').style.display='block'; onRoom(); }
+function draftTick(){ if(!room||room.state!=='draft'||!room.draft){ if($('draftBox')) $('draftBox').style.display='none'; return; }
+  if(S&&S.over&&!S.solo){ goLobby(); return; } // a rematch draft started: everyone still on the results screen joins it
+  const d=room.draft, picks=d.picks||{}, taken=Object.values(picks);
+  if(room.host===ME){ // the host times out slow pickers (random pick) and starts the match after the last pick
+    if(d.turn>=d.order.length){ if(draftBegun!==d.id){ draftBegun=d.id; beginMatch(picks,d.len); } }
+    else { const uid=d.order[d.turn]; if(!room.players[uid]||now()>d.until){ const left=d.pool.filter(t=>!taken.includes(t));
+      NET.update(`${DB_ROOT}rooms/${ROOM}`,{[`draft/picks/${uid}`]:left[Math.random()*left.length|0],'draft/turn':d.turn+1,'draft/until':now()+DRAFT_SECS*1000}); } } }
+  const cur=d.order[d.turn], nm=u=>esc((room.players[u]||{}).name||'?'), by={}; for(const [u,t] of Object.entries(picks)) by[t]=u;
+  const secs=Math.max(0,Math.ceil((d.until-now())/1000)), box=$('draftBox'); box.style.display='block';
+  setHTML(box,`<h3>Pick your world trait</h3>
+    <div class="help">${cur===ME?`<b class="yel">Your pick!</b> ${secs}s`:cur?`${nm(cur)} is picking… ${secs}s`:'Starting…'}
+    · order: ${d.order.map((u,k)=>`<span class="${k===d.turn?'yel':picks[u]?'muted':''}">${nm(u)}</span>`).join(' → ')}</div>
+    <div class="draft">${d.pool.map(t=>`<button class="tcard${by[t]?' taken':''}${cur===ME&&!by[t]?' mine':''}" data-act="dpick" data-t="${t}" ${cur!==ME||by[t]?'disabled':''}>
+      <b>${TRAITS[t].n}</b><span>${TRAITS[t].d}</span><em>${kitText(t)?'Starts with '+kitText(t):'No starter kit (strong trait)'}</em>${by[t]?`<i>${nm(by[t])}</i>`:''}</button>`).join('')}</div>
+    <div class="help">Last place in the previous match picks first.</div>`); }
+setInterval(draftTick,300);
+function beginMatch(picks,len){
+  const ids=Object.keys(room.players).sort(()=>Math.random()-0.5), up={state:'play',startAt:now()+4000,length:len||900,draft:null,
+    auction:null,contract:null,nextCt:null,rightsFor:null,uniquesSold:null,log:null,intel:null,inbox:null,launchSaid:null,penaltyUntil:null};
+  ids.forEach(id=>{ up[`players/${id}/done`]=null; up[`players/${id}/stats`]=null; up[`players/${id}/obj`]=null; });
+  const tr=Object.keys(TRAITS).filter(t=>!Object.values(picks).includes(t)).sort(()=>Math.random()-0.5);
   up.bps=dealBlueprints(); // the same blueprints for everyone this match
   const gridSeed=1+Math.floor(Math.random()*2e9); // everyone plays the same grid this match, so grid luck can't decide it
-  ids.forEach((id,k)=>{ up[`players/${id}/planet`]='colony'; up[`players/${id}/trait`]=tr[k%tr.length]; up[`players/${id}/seed`]=gridSeed; up[`players/${id}/rareX`]=1; });
+  ids.forEach((id,k)=>{ up[`players/${id}/planet`]='colony'; up[`players/${id}/trait`]=picks[id]||tr[k%Math.max(1,tr.length)]||'belt'; up[`players/${id}/seed`]=gridSeed; up[`players/${id}/rareX`]=1; });
   up.ex={p:EX_BASE,t:now()};
   NET.update(`${DB_ROOT}rooms/${ROOM}`,up);
 }
@@ -975,14 +1021,17 @@ function onRoom(){
   const ps=Object.entries(room.players||{}).sort((a,b)=>a[1].joinedAt-b[1].joinedAt);
   $('plist').innerHTML=ps.map(([id,p])=>`<div>${id===room.host?'<span class="yel">HOST</span>':'<span class="help">P'+(ps.findIndex(x=>x[0]===id)+1)+'</span>'} <span class="${id===ME?'me':''}">${esc(p.name)}</span></div>`).join('')+`<div class="help">${ps.length}/6 players · share the code with friends</div>`;
   const host=room.host===ME;
-  $('hostCtl').style.display=host?'flex':'none'; $('waitMsg').style.display=host?'none':'block';
-  if((room.state==='play'||room.state==='over')&&!S&&room.players[ME]&&room.players[ME].planet) startGame(room.players[ME].planet,room.startAt,room.length,false,room.players[ME].trait,room.players[ME].seed,room.players[ME].rareX);
+  const drafting=room.state==='draft';
+  $('hostCtl').style.display=host&&!drafting?'flex':'none'; $('waitMsg').style.display=host||drafting?'none':'block';
+  draftTick();
+  if((room.state==='play'||(room.state==='over'&&!wantLobby))&&!S&&room.players[ME]&&room.players[ME].planet&&!(wantLobby&&room.startAt===wantLobby)) startGame(room.players[ME].planet,room.startAt,room.length,false,room.players[ME].trait,room.players[ME].seed,room.players[ME].rareX);
   processInbox();
 }
 function startGame(planet,startAt,length,solo,trait,seed,rareX){
   S=newState(planet,startAt,length,solo,trait,seed,rareX);
   S.bps=solo?dealBlueprints():((room&&room.bps)||dealBlueprints());
   const restored=restoreInto(saveKey());
+  if(!restored){ for(const [k,v] of Object.entries(KITS[S.trait]||{})){ if(k==='cash') S.cash+=v; else S.tokens[k]=(S.tokens[k]||0)+v; } }
   if(!restored&&!solo) S.obj=Object.keys(OBJECTIVES)[crypto.getRandomValues(new Uint32Array(1))[0]%Object.keys(OBJECTIVES).length]; // chosen privately in this browser
   if(restored) setTimeout(()=>sabMsg&&S&&(S.sabMsg={m:'Factory restored from your last save.',t:now()}),0);
   $('objBadge').textContent=''; setTimeout(()=>{ if(S.obj){ $('objBadge').textContent='SECRET: '+OBJECTIVES[S.obj].n.toUpperCase(); $('objBadge').title=`Secret objective: ${OBJECTIVES[S.obj].d} Revealed at the end: be #1 among all players for a bonus of ${OBJ_BONUS[0]*100}% of the lobby's average net worth (#2: ${OBJ_BONUS[1]*100}%). Nobody else can see this.`; } },0);
@@ -1003,7 +1052,7 @@ function endGame(){
     if(actingHost()||room.host===ME) NET.update(`${DB_ROOT}rooms/${ROOM}`,{state:'over'});
   }
   saveGame();
-  $('over').style.display='flex';
+  $('againBtn').style.display=S.solo?'none':''; $('over').style.display='flex';
 }
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -1013,11 +1062,13 @@ document.addEventListener('pointerdown',e=>{
   const el=e.target.closest('[data-act]'); if(!el) return;
   const a=el.dataset.act;
   if(a==='create') createRoom(); else if(a==='join') joinRoom(); else if(a==='start') startMatch();
+  else if(a==='dpick') draftPick(el.dataset.t);
   else if(a==='solo'){ const sv=loadSave('oc_save_solo');
     if(sv&&sv.uid===ME&&Date.now()<sv.startAt+SOLO_LEN*1000) startGame(sv.s.planet,sv.startAt,SOLO_LEN,true,sv.s.trait,1,sv.s.rareX);
     else startGame('colony',Date.now(),SOLO_LEN,true,Object.keys(TRAITS)[Math.random()*7|0],1+Math.floor(Math.random()*2e9)); }
   else if(a==='resume'){ const name=getName(); if(name) enterRoom(el.dataset.code,name,el.dataset.uid); }
   else if(a==='home') location.reload();
+  else if(a==='again'&&S&&!S.solo&&room) goLobby();
   if(!S) return;
   if(a==='cell') clickCell(+el.dataset.i,e.pointerType==='touch'||e.pointerType==='pen');
   else if(a==='build') S.mode=(S.mode&&S.mode.build===el.dataset.t)?null:{build:el.dataset.t,rot:(S.mode&&S.mode.rot)||0,at:-1};
@@ -1127,7 +1178,7 @@ function render(){
       <td class="r"><button data-act="sellr" data-r="${r}" data-f="1" ${dis} title="Sell all">Sell</button></td>
       <td class="r">${false?`<button data-act="buyx" ${S.cash<SOLO_RARE_PRICE*10?'disabled':''} title="Solo Exchange: buy 10 for $${SOLO_RARE_PRICE*10}">+10</button> `:''}${r==='crystal'?'<small class="help">Exch.</small>':`<button data-act="auto" data-r="${r}" class="${S.auto[r]===true?'on':''}" title="AUTO: sells it unless one of your machines or the next contract needs it. ALL: always sells it. off: keeps it (for contracts).">${S.auto[r]==='smart'?'AUTO':S.auto[r]?'ALL':'off'}</button>`}</td></tr>`;
   }).join(''));
-  const toks=Object.entries(S.tokens).filter(([,n])=>n>0).map(([t])=>({key:'won'+t,act:'build',t,cls:'won '+(S.mode&&S.mode.build===t?'on':''),title:D[t].d,html:`WON ${D[t].i} ${D[t].n} <b>won</b>`}));
+  const toks=Object.entries(S.tokens).filter(([,n])=>n>0).map(([t])=>({key:'won'+t,act:'build',t,cls:'won '+(S.mode&&S.mode.build===t?'on':''),title:D[t].d,html:`${D[t].unique?'WON':'FREE'} ${D[t].i} ${D[t].n} <b>${D[t].unique?'won':'kit'}${S.tokens[t]>1?' ×'+S.tokens[t]:''}</b>`}));
   patchButtons($('shop'),toks.concat(shopOrder().map(t=>{ const c=buildCost(t), full=isRareMine(t)&&count(t)>=rareCap();
     if(full) return {key:t,dis:true,title:D[t].d,cls:'',html:`<span>${D[t].i} ${D[t].n}</span> <b>max ${rareCap()}</b>`};
     const poor=S.cash<c, wait=poor&&S.cashRate>0.05?Math.ceil((c-S.cash)/S.cashRate):0;
@@ -1293,7 +1344,7 @@ function startStars(){
 // Test hook: in LOCAL test mode only (no Firebase), expose internals for automated multi-tab tests.
 function exposeForTests(){ const g={S:()=>S,room:()=>room,ROOM:()=>ROOM,ME:()=>ME,NET:()=>NET};
   for(const [k,f] of Object.entries(g)) Object.defineProperty(window,k,{get:f,configurable:true});
-  Object.assign(window,{buyLand,locked,landPrice,STRIPS,clickCell,info,foreignRare,rp,now,upgrade,count,upCost,PLANETS,TRAITS,DEPOSITS,netWorth,tick,advance,buildCost,maxLv,finalStats,reindex,procInp}); }
+  Object.assign(window,{endGame,draftPick,buyLand,locked,landPrice,STRIPS,clickCell,info,foreignRare,rp,now,upgrade,count,upCost,PLANETS,TRAITS,DEPOSITS,netWorth,tick,advance,buildCost,maxLv,finalStats,reindex,procInp}); }
 // ============ BOOT ============
 applySkin();
 try{ $('nameIn').value=localStorage.getItem('oc_name')||''; }catch(e){}

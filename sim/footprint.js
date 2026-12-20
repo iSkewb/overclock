@@ -4,7 +4,7 @@
 // which stands in for the cross-planet trade. Use it to compare variants, not for absolute numbers.
 const ov = JSON.parse(process.argv[2] || '{}');
 const LAND = ov.land!==0; // '{"land":0}' = old fixed 6x6 board; // buyable border strips: 8x8 board, the outer ring starts locked (see index.html LAND_*)
-const N = LAND ? 8 : (ov.N || 6), GAME = ov.GAME || 900, START = 50, RARE_P = ov.rareP || 18;
+const N = LAND ? 8 : (ov.N || 6), GAME = ov.GAME || 900, START = ov.start || 50, RARE_P = ov.rareP || 18;
 const COST_GROWTH = 1.5, UP_COST = ov.upCost || 2.7, LV_MULT = ov.lvMult || 1.8, MAXLV = ov.maxLv || 10, RARE_MAX_LV0 = 3, RARE_MAX_COUNT0 = 3;
 const TRAIT = ov.trait || 'none';
 const RARE_MAX_LV = TRAIT==='belt'?4:RARE_MAX_LV0, RARE_MAX_COUNT = TRAIT==='belt'?6:RARE_MAX_COUNT0;
