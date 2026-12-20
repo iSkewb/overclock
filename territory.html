@@ -201,8 +201,8 @@ function makeMap(seed,n,spawns){
   const R=seededRand(seed), q=n/2, dep=Array(n*n).fill(null);
   const put=(r,c,v)=>{ let rr=r,cc=c; for(let k=0;k<4;k++){ dep[rr*n+cc]=v; [rr,cc]=[cc,n-1-rr]; } };
   const rnd=(a,b)=>a+Math.floor(R()*(b-a+1));
-  // home ore: two cells two steps from the base (one free cell between)
-  put(4,1,'ore'); put(1,4,'ore');
+  // home ore: a small field on the base's inner diagonal (mirror-symmetric, so a 5-6 player edge start sits no closer to it than the corner does)
+  put(3,4,'ore'); put(4,3,'ore'); put(4,4,'ore');
   // contested ore field + crystal near the middle + a few asteroids
   let cr,cc; do{ cr=rnd(3,q-1); cc=rnd(3,q-1); }while(cr+cc<8);
   put(cr,cc,'ore'); const d=[[0,1],[1,0],[0,-1],[-1,0]].sort(()=>R()-0.5);
@@ -288,7 +288,8 @@ function legal(g,occ,uid,t,cells,jump){
 function machNb(g,occ,k){ const m=g[k], s=new Set(); for(const i of m.c) for(const j of nb4(i)) if(occ[j]&&occ[j]!==k) s.add(occ[j]); return [...s]; }
 const countOwn=(uid,t)=>Object.values(G).filter(m=>m.o===uid&&m.t===t).length;
 const buildCost=(uid,t)=>t==='fusion'?0:Math.round(T[t].c*Math.pow(T[t].g||1,countOwn(uid,t)));
-const upCost=m=>Math.round(T[m.t].c*Math.pow(UP_COST,m.lv));
+const UP_BASE = {drill:45, foundry:60, yard:160}; // raw Drill upgrades were ~5x better per $ than processors; this evens them out
+const upCost=m=>Math.round((UP_BASE[m.t]||T[m.t].c)*Math.pow(UP_COST,m.lv));
 const mValue=m=>T[m.t].c*Math.pow(LV_MULT,m.lv-1);
 const strikeCost=m=>Math.round(STRIKE_BASE+STRIKE_VALUE*mValue(m));
 const canUp=m=>!['hq','pylon','shield','fusion'].includes(m.t)&&m.lv<MAXLV;

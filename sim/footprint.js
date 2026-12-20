@@ -72,7 +72,7 @@ function income(S){ // steady-state $/s
   const plate = Math.min(cap.smelter||0, ore/2), fuel = Math.min(cap.fab||0, ice/2);
   const rocket = Math.min(cap.asm||0, plate, fuel), ship = Math.min(cap.ship||0, rocket);
   const sat = Math.min(cap.sat||0, (plate-rocket)/2, own);
-  return dome + (ore-2*plate)*drv + (ice-2*fuel)*drv + (own-sat)*RARE_P + sat*BPX.satP - 2*sat*5*PT_MULT*port + (plate-rocket)*5*PT_MULT*port + (fuel-rocket)*5*PT_MULT*port + (rocket-ship)*40*port + ship*(325-SHIP_RARE*RARE_P);
+  return (TRAIT==='hub'&&ov.hubAll?ov.hubAll:1)*(dome + (ore-2*plate)*drv + (ice-2*fuel)*drv + (own-sat)*RARE_P + sat*BPX.satP - 2*sat*5*PT_MULT*port + (plate-rocket)*5*PT_MULT*port + (fuel-rocket)*5*PT_MULT*port + (rocket-ship)*40*port + ship*(325-SHIP_RARE*RARE_P));
 }
 const count=(S,t)=>S.ms.filter(m=>m.t===t).length;
 const buildCost=(S,t)=>Math.round(BASE[t]*Math.pow(COST_GROWTH,count(S,t)));

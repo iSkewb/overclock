@@ -240,7 +240,7 @@ const TRAITS = {
   wright:{n:'Shipwright Guild', d:'Your starships need 1 rare instead of 2, but Starship Yards cost 50% more.'},
   minds: {n:'Machine Minds',    d:'AI Cores also reach diagonal neighbours (+30% each instead of +40%).'},
   land:  {n:'Crater Rights',    d:'You can build one-cell machines on craters.'},
-  hub:   {n:'Trade Hub',        d:'Hull plates and rocket fuel sell for 20% more. Selling them can beat building rockets.'},
+  hub:   {n:'Trade Hub',        d:'Everything you sell (except crystals on the Exchange) earns 4% more. Small, but it compounds all match.'},
 };
 // Grid deposits (random per player, per match): rich veins boost extractors, vents boost processors, craters can't be built on.
 const DEPOSITS = {vein:{n:'Rich vein',k:3,d:'Drills, Harvesters and rare mines here produce +60%.'}, vent:{n:'Thermal vent',k:2,d:'Foundries, Electrolyzers and Yards here run +40%.'}, crater:{n:'Crater',k:2,d:'Nothing can be built here.'}};
@@ -378,7 +378,10 @@ const adj=(i,ts)=>nbM(i).filter(j=>on(j)&&ts.includes(S.grid[j].type)).length;
 const lvlM=m=>Math.pow(LV_MULT,m.lvl-1);
 const count=t=>S.grid.filter(m=>m&&m.type===t).length;
 const buildCost=t=>Math.round(D[t].c*Math.pow(COST_GROWTH,count(t))*(S.trait==='wright'&&t==='ship'?1.5:1));
-const upCost=m=>Math.round((D[m.type].unique?400:D[m.type].c||60)*Math.pow(UP_COST,m.lvl)*(1-0.15*Math.min(2,count('lab'))));
+// Upgrade prices have their own base (sim/footprint.js upBase, Dec 2026): with build prices, upgrading raw Drills/Harvesters beat every
+// processor, so bots (and players) never built rockets. Dearer extractor upgrades + cheaper processor upgrades bring the chain back.
+const UP_BASE = {mine:35, quarry:35, smelter:40, fab:40, asm:130, ship:500, market:100};
+const upCost=m=>Math.round((D[m.type].unique?400:UP_BASE[m.type]||D[m.type].c||60)*Math.pow(UP_COST,m.lvl)*(1-0.15*Math.min(2,count('lab'))));
 const fmt=x=>x>=1e6?(x/1e6).toFixed(2)+'M':x>=1e4?(x/1e3).toFixed(1)+'k':x>=100?Math.floor(x):x.toFixed(1);
 
 function info(i){
@@ -407,7 +410,7 @@ function ringsNear(i){ let n=0; const mine=cellsOf(i);
 function boostX(i){ return (1+0.6*adj(i,['fusion']))*(1+0.2*ringsNear(i))*(S.globalMult||1); }
 function driverMult(){ let b=1; for(let i=0;i<S.grid.length;i++) if(S.grid[i]&&S.grid[i].type==='driver'&&on(i)) b=Math.max(b,info(i).s); return b; }
 function spaceportMult(){ let b=1; for(let i=0;i<S.grid.length;i++) if(S.grid[i]&&S.grid[i].type==='market'&&on(i)) b=Math.max(b,info(i).s); return b; }
-const sellPrice=r=>r==='crystal'?exPrice()*(1-EX_SPREAD):PRICE[r]*(PROCESSED.includes(r)?spaceportMult():1)*(r==='ore'||r==='ice'?driverMult():1)*(S.saleBonus||1)*(S.trait==='hub'&&(r==='plate'||r==='fuel')?1.2:1)*(inLaunch()&&(r==='rocket'||r==='starship')?LAUNCH_MULT:1);
+const sellPrice=r=>r==='crystal'?exPrice()*(1-EX_SPREAD):PRICE[r]*(PROCESSED.includes(r)?spaceportMult():1)*(r==='ore'||r==='ice'?driverMult():1)*(S.saleBonus||1)*(S.trait==='hub'&&r!=='crystal'?1.04:1)*(inLaunch()&&(r==='rocket'||r==='starship')?LAUNCH_MULT:1);
 
 function tick(dt){
   S.t+=dt;
